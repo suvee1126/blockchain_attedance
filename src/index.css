@@ -134,3 +134,17 @@ h1, h2, h3, .font-heading {
     min-width: 44px;
   }
 }
+
+.admin-tabs { display:grid; grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid #dbe3f2 }
+.admin-tabs button {white-space:normal;padding:12px 5px;font-size:13px;line-height:1.4}
+@media(max-width:1100px){.admin-tabs{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:620px){.admin-tabs{grid-template-columns:repeat(2,1fr)}.admin-tabs button:last-child{grid-column:span 2}}
+.demo-note { background:#172554;color:#dbeafe;text-align:center;padding:7px 12px;font-size:12px;font-weight:600 }
+#root:has(.demo-note){display:flex;flex-direction:column}
+.demo-note{order:-1}
+.demo-fill{display:flex;justify-content:space-between;width:100%;padding:11px 16px;margin:0 0 16px;background:#eef2ff;border-radius:12px;color:#3730a3;font-size:13px;font-weight:700}
+button:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
+thead th{background:#f1f5fb;color:#475569}
+tbody tr:hover{background:#f5f9ff}
+header{box-shadow:0 2px 14px #1e3a8a09}
+.face-camera { clip-path: ellipse(31% 43% at center); }

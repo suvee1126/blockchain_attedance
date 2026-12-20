@@ -1,3 +1,4 @@
+import {demo, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext';
@@ -132,7 +133,7 @@ export default function TeacherDashboard() {
     setLocationError('');
     setTeacherLocation(null);
     try {
-      const loc = await getCurrentPosition();
+      const loc = demo ? {lat:12.9786,lng:77.3640} : await getCurrentPosition();
       setTeacherLocation(loc);
 
       const duration = parseInt(sessionDuration, 10);
@@ -200,7 +201,9 @@ export default function TeacherDashboard() {
   const activeSectionStudents = students.filter(s => s.sectionId === selectedSectionId);
 
   // Retrieve attendance lists
-  const activeSectionRecords = activeSessions.find(s => s.id === currentSession?.id)?.presentStudents || [];
+  const live = activeSessions.find(s=>s.id===currentSession?.id)
+  const activeSectionRecords = (live?.presentStudents || []).map(id=>typeof id==='object' ? id :
+    {studentId:id,...live.checkIns?.[id]})
   const presentStudentIds = activeSectionRecords.map(p => p.studentId);
 
   // Find present/absent students list
@@ -510,7 +513,7 @@ export default function TeacherDashboard() {
                       className="block w-full rounded-xl border border-slate-300 bg-white py-2.5 px-3 text-slate-955 focus:border-blue-500 focus:ring-blue-500 focus:outline-none text-sm disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {teacherSections.map(sec => {
-                        const yearString = sec.year === 1 ? '1st Year' : sec.year === 2 ? '2nd Year' : sec.year === 3 ? '3rd Year' : '4th Year';
+                        const yearString = ordinal(sec.year) + ' Year';
                         return (
                           <option key={sec.id} value={sec.id}>{yearString} - {sec.name}</option>
                         );
@@ -567,8 +570,8 @@ export default function TeacherDashboard() {
                 ) : (
                   <div className="w-full text-center space-y-4">
                     <div className="bg-slate-950 p-4 rounded-3xl inline-block border-4 border-white shadow-lg">
-                      <QRCodeSVG
-                        value={JSON.stringify({
+                      <QRCodeSVG marginSize={4}
+                        value={JSON.stringify(demo ? {sessionId:activeSessionObj.id} : {
                           session: subjects.find(s => s.id === (activeSessionObj?.subjectId || selectedSubjectId))?.code || 'AI-ML-0524',
                           sessionId: activeSessionObj?.id || (typeof currentSession === 'string' ? currentSession : `sess-${Date.now()}`),
                           subjectId: activeSessionObj?.subjectId || selectedSubjectId,
@@ -578,17 +581,31 @@ export default function TeacherDashboard() {
                           radius: 70,
                           timestamp: activeSessionObj?.startedAt || new Date().toISOString(),
                         })}
-                        size={180}
+                        size={224}
                         level="H"
                         bgColor="#ffffff"
                         fgColor="#0f172a"
                       />
                     </div>
 
+                    {demo && <button type="button" className="demo-fill" onClick={async e=>{
+                      const svg = e.currentTarget.previousElementSibling.querySelector('svg')
+                      const img = new Image()
+                      img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg))
+                      await img.decode()
+                      const canvas=document.createElement('canvas')
+                      canvas.width=canvas.height=896
+                      canvas.getContext('2d').drawImage(img,0,0,896,896)
+                      const link=document.createElement('a')
+                      link.href=canvas.toDataURL()
+                      link.download='attendance.png'
+                      link.click()
+                    }}>Save QR image ↓</button>}
+                    {demo && <a href="/" target="_blank" rel="noopener" className="text-blue-600 text-sm font-bold">Open student sign-in ↗</a>}
                     {teacherLocation && (
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1 w-full text-left">
                         <p className="font-bold text-slate-700 flex items-center gap-1.5">
-                          📍 Location Captured
+                          {demo ? 'Simulated location' : '📍 Location Captured'}
                         </p>
                         <div className="font-mono text-[10px] text-slate-500 grid grid-cols-2 gap-1 mt-1">
                           <div>Lat: {teacherLocation.lat.toFixed(6)}</div>
@@ -1088,7 +1105,7 @@ export default function TeacherDashboard() {
                       className="w-full text-xs font-bold rounded-xl border border-slate-200 bg-white p-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       {assignedSectionsList.map(sec => {
-                        const yr = sec.year === 1 ? '1st' : sec.year === 2 ? '2nd' : sec.year === 3 ? '3rd' : '4th';
+                        const yr = ordinal(sec.year) + '';
                         return (
                           <option key={sec.id} value={sec.id}>{yr} Year - {sec.name}</option>
                         );
@@ -1683,8 +1700,8 @@ export default function TeacherDashboard() {
 
             {/* Massive QR Code Area */}
             <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-2xl inline-block transform hover:scale-[1.01] transition-transform">
-              <QRCodeSVG
-                value={JSON.stringify({
+              <QRCodeSVG marginSize={4}
+                value={JSON.stringify(demo ? {sessionId:activeSessionObj.id} : {
                   session: subjects.find(s => s.id === (activeSessionObj?.subjectId || selectedSubjectId))?.code || 'AI-ML-0524',
                   sessionId: activeSessionObj?.id || (typeof currentSession === 'string' ? currentSession : `sess-${Date.now()}`),
                   subjectId: activeSessionObj?.subjectId || selectedSubjectId,
@@ -1729,7 +1746,7 @@ export default function TeacherDashboard() {
       {/* Supabase & Blockchain Footer Note */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-12 pb-8 border-t border-slate-200 pt-6">
         <p className="text-center text-xs font-semibold text-slate-400 select-none">
-          🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain
+          {demo ? 'SummitAttend · Local records only · No blockchain transactions or notifications' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
         </p>
       </div>
     </div>

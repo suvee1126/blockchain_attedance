@@ -1,3 +1,5 @@
+import {faceOnly} from '../faceCrop'
+import {demo, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, validatePasswordRules } from '../AppContext';
@@ -19,7 +21,6 @@ export default function LoginPage() {
     verifyOtp,
     forgotPasswordRequest,
     forgotPasswordReset,
-    detectFace,
     enrollStudentFace,
   } = useApp();
 
@@ -168,22 +169,9 @@ export default function LoginPage() {
       const video = faceScanVideoRef.current;
       if (!video) throw new Error("No active camera preview found. Please check permissions.");
 
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const capturedBase64 = canvas.toDataURL('image/jpeg', 0.88);
-
-      // Verify face detection using YuNet + SFace biometric engine
-      let thumb = capturedBase64;
-      if (typeof detectFace === 'function') {
-        const res = await detectFace(capturedBase64);
-        if (res?.thumbnail) thumb = res.thumbnail;
-      }
-
-      setRegFaceImage(capturedBase64);
-      setRegFaceThumbnail(thumb);
+      const portrait = await faceOnly(video)
+      setRegFaceImage(portrait)
+      setRegFaceThumbnail(portrait)
       handleStopFaceScan();
     } catch (err) {
       setFaceScanModalError(err.message || "Face detection failed. Please position your face clearly in the frame.");
@@ -202,15 +190,9 @@ export default function LoginPage() {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const dataUrl = reader.result;
-        let thumb = dataUrl;
-        if (typeof detectFace === 'function') {
-          const res = await detectFace(dataUrl);
-          if (res?.thumbnail) thumb = res.thumbnail;
-        }
-
-        setRegFaceImage(dataUrl);
-        setRegFaceThumbnail(thumb);
+        const portrait = await faceOnly(reader.result)
+        setRegFaceImage(portrait)
+        setRegFaceThumbnail(portrait)
         handleStopFaceScan();
       } catch (err) {
         setFaceScanModalError(err.message || "No human face detected in image. Please choose a clear selfie photo.");
@@ -301,6 +283,13 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
+      if (demo) {
+        const account = await register(selectedRole,{name:cleanName,email:cleanEmail,password:cleanPwd,
+          sectionId:regSectionId || sections[0]?.id, usn:regUsn.trim(),department:regDept.trim(),
+          parentName:regParentName.trim(),parentPhone:regParentPhone.trim()})
+        setRegFaceImage(''); setRegFaceThumbnail(''); navigate('/'+account.role)
+        return
+      }
       const targetIdentifier = verificationMethod === 'email' ? cleanEmail : cleanPhone;
       const otpRes = await sendOtp(targetIdentifier, selectedRole, 'verification', verificationMethod);
       setOtpSentIdentifier(targetIdentifier);
@@ -515,7 +504,7 @@ export default function LoginPage() {
             </button>
             <button
               type="button"
-              onClick={() => { setAuthMode('register'); setError(''); setSuccessMsg(''); }}
+              onClick={() => { setAuthMode('register'); if(selectedRole==='admin') setSelectedRole('student'); setError(''); setSuccessMsg(''); }}
               className={`flex-1 pb-2 text-center text-xs sm:text-sm font-extrabold transition-all cursor-pointer border-b-2 ${
                 authMode === 'register' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-600'
               }`}
@@ -530,7 +519,7 @@ export default function LoginPage() {
               Select User Role
             </label>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              {roles.map((r) => {
+              {roles.filter(r=>authMode==='login'||r.id!=='admin').map((r) => {
                 const isSelected = selectedRole === r.id;
                 return (
                   <button
@@ -554,6 +543,10 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {demo && authMode==='login' && <button type="button" className="demo-fill" onClick={()=>{
+            setEmail((selectedRole==='admin'?'admin':selectedRole+'1')+'@example.test')
+            setPassword(demoPassword)
+          }}>Fill {selectedRole} demo login <span>→</span></button>}
           {authMode === 'login' ? (
             /* ── Login Form (Quick Credentials Completely Removed) ── */
             <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
@@ -678,7 +671,7 @@ export default function LoginPage() {
               {/* Email */}
               <div className="space-y-1">
                 <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  Valid Email Address (Verification Code will be sent)
+                  {demo ? 'Email address (fictional addresses accepted)' : 'Valid Email Address (Verification Code will be sent)'}
                 </label>
                 <input
                   type="email"
@@ -718,7 +711,7 @@ export default function LoginPage() {
                       >
                         {sections.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name} ({s.year}th Year)
+                            {s.name} ({ordinal(s.year)} Year)
                           </option>
                         ))}
                       </select>
@@ -771,7 +764,7 @@ export default function LoginPage() {
                     {!regFaceImage ? (
                       <div className="p-3 rounded-xl border border-dashed border-blue-200 bg-blue-50/40 text-center space-y-2">
                         <p className="text-[11px] text-slate-600">
-                          Scan your face for biometric attendance verification and quick sign-in.
+                          {demo ? 'Preview the face crop locally. Demo registration discards this image.' : 'Only the detected face is saved.'}
                         </p>
                         <button
                           type="button"
@@ -898,7 +891,7 @@ export default function LoginPage() {
                 disabled={isLoading}
                 className="w-full flex items-center justify-center gap-2 rounded-xl py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 transition-all shadow-md min-h-[46px] cursor-pointer"
               >
-                {isLoading ? 'Sending Verification Code…' : `Verify with ${verificationMethod === 'email' ? 'Email' : 'Mobile OTP'} & Create Account`}
+                {demo ? 'Create demo account' : isLoading ? 'Sending Verification Code…' : `Verify with ${verificationMethod === 'email' ? 'Email' : 'Mobile OTP'} & Create Account`}
               </button>
             </form>
           )}
@@ -1118,7 +1111,7 @@ export default function LoginPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Student Face Registration</h3>
-                  <p className="text-[10px] text-slate-500">Live AI Biometric Detection</p>
+                  <p className="text-[10px] text-slate-500">Local face detection</p>
                 </div>
               </div>
               <button
@@ -1131,17 +1124,17 @@ export default function LoginPage() {
             </div>
 
             {/* Video Viewport with Biometric Oval Guide */}
-            <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl bg-slate-900 flex items-center justify-center">
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-slate-900 flex items-center justify-center">
               <video
                 ref={faceScanVideoRef}
                 autoPlay
                 playsInline
                 muted
-                className="w-full h-full object-cover transform -scale-x-100"
+                className="face-camera w-full h-full object-cover transform -scale-x-100"
               />
               {/* Biometric Oval Guide Overlay */}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="w-44 h-56 rounded-[50%] border-2 border-dashed border-blue-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.4)]"></div>
+                <div className="h-[78%] aspect-[4/5] rounded-[50%] border-2 border-dashed border-blue-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.4)]"></div>
               </div>
               <div className="pointer-events-none absolute bottom-2 inset-x-0 text-center">
                 <span className="inline-block bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-medium px-3 py-1 rounded-full">

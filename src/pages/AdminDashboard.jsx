@@ -1,3 +1,5 @@
+import {faceOnly} from '../faceCrop'
+import {demo, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext';
@@ -251,10 +253,12 @@ export default function AdminDashboard() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const dataUrl = event.target?.result;
       if (dataUrl) {
-        setAdminCapturedPhotoUrl(dataUrl);
+        setAdminCapturedPhotoUrl('')
+        try { setAdminCapturedPhotoUrl(await faceOnly(dataUrl)) }
+        catch(err) { setFaceEnrollError(err.message); return }
         setFaceEnrollError('');
       }
     };
@@ -284,16 +288,11 @@ export default function AdminDashboard() {
       if (!capturedBase64) {
         const video = adminFaceVideoRef.current;
         if (!video) throw new Error("No active camera or photo available.");
-        const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        capturedBase64 = canvas.toDataURL('image/jpeg', 0.9);
+        capturedBase64 = await faceOnly(video)
       }
 
       const res = await enrollStudentFace(faceEnrollStudent.id, capturedBase64);
-      setFaceEnrollSuccess("✅ Face biometric successfully enrolled & permanently saved on blockchain ledger!");
+      setFaceEnrollSuccess("Face crop enrolled successfully.");
       setTimeout(() => {
         handleCloseFaceEnrollModal();
       }, 1800);
@@ -511,7 +510,7 @@ export default function AdminDashboard() {
 
       {/* ── Switcher Navigation Tabs ── */}
       <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 mt-4 sm:mt-6">
-        <div className="flex border-b border-slate-200 bg-white rounded-xl p-1 shadow-sm gap-1 overflow-x-auto no-scrollbar">
+        <div className="admin-tabs bg-white rounded-xl p-1 shadow-sm gap-1">
           <button
             onClick={() => { setActiveTab('teachers'); setInspectingSectionId(''); }}
             className={`whitespace-nowrap px-3 sm:px-4 py-2 sm:py-3 text-center text-xs sm:text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${activeTab === 'teachers' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-blue-600 hover:bg-blue-50/30'}`}
@@ -620,7 +619,7 @@ export default function AdminDashboard() {
                               {teacher.assignedSections?.length > 0 ? (
                                 teacher.assignedSections.map(secId => {
                                   const sec = sections.find(s => s.id === secId);
-                                  const yearLabel = sec?.year === 1 ? '1st Yr' : sec?.year === 2 ? '2nd Yr' : sec?.year === 3 ? '3rd Yr' : '4th Yr';
+                                  const yearLabel = ordinal(sec?.year) + ' Yr';
                                   return (
                                     <span key={secId} className="bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold px-2 py-0.5 rounded">
                                       {sec ? `${yearLabel}-${sec.name}` : secId}
@@ -697,7 +696,7 @@ export default function AdminDashboard() {
                             {teacher.assignedSections?.length > 0 ? (
                               teacher.assignedSections.map(secId => {
                                 const sec = sections.find(s => s.id === secId);
-                                const yearLabel = sec?.year === 1 ? '1st' : sec?.year === 2 ? '2nd' : sec?.year === 3 ? '3rd' : '4th';
+                                const yearLabel = ordinal(sec?.year) + '';
                                 return (
                                   <span key={secId} className="bg-indigo-100/70 text-indigo-700 text-[10px] font-bold px-2 py-0.5 rounded">
                                     {sec ? `${yearLabel} Yr - ${sec.name}` : secId}
@@ -785,7 +784,7 @@ export default function AdminDashboard() {
                             <td className="py-4 px-6 font-mono text-xs font-semibold text-slate-700">{student.usn}</td>
                             <td className="py-4 px-6">
                               <span className="bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-bold px-2.5 py-0.5 rounded-full">
-                                {sec ? `${sec.year}th Year - ${sec.name}` : 'N/A'}
+                                {sec ? `${ordinal(sec.year)} Year - ${sec.name}` : 'N/A'}
                               </span>
                             </td>
                             <td className="py-4 px-6">
@@ -904,7 +903,7 @@ export default function AdminDashboard() {
                               {student.usn}
                             </span>
                             <span className="bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                              {sec ? `${sec.year}th Yr - ${sec.name}` : 'N/A'}
+                              {sec ? `${ordinal(sec.year)} Yr - ${sec.name}` : 'N/A'}
                             </span>
                           </div>
                         </div>
@@ -1064,7 +1063,7 @@ export default function AdminDashboard() {
               (() => {
                 const sec = sections.find(s => s.id === inspectingSectionId);
                 const secStudents = students.filter(s => s.sectionId === inspectingSectionId);
-                const yearLabel = sec?.year === 1 ? '1st Year' : sec?.year === 2 ? '2nd Year' : sec?.year === 3 ? '3rd Year' : '4th Year';
+                const yearLabel = ordinal(sec?.year) + ' Year';
 
                 return (
                   <div className="space-y-4">
@@ -1250,18 +1249,19 @@ export default function AdminDashboard() {
             const avgPct = secStudents.length > 0
               ? Math.round(secStudents.reduce((acc, s) => acc + s.percentage, 0) / secStudents.length)
               : 0;
-            const yearLabel = sec.year === 1 ? '1st Year' : sec.year === 2 ? '2nd Year' : sec.year === 3 ? '3rd Year' : '4th Year';
+            const yearLabel = ordinal(sec.year) + ' Year';
             return { name: sec.name, year: yearLabel, avgPct, count: secStudents.length };
           }).filter(s => s.count > 0);
 
-          const totalRecordedSessions = globalTotalClasses;
+          const totalRecordedSessions = demo ? new Set(Object.values(attendanceRecords)
+            .flatMap(row=>Object.values(row).flatMap(item=>item.records.map(record=>record.sessionId)))).size : globalTotalClasses;
 
           return (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-800">Attendance Audit Explorer</h2>
-                <p className="text-xs text-slate-400 mt-0.5">Analytical classroom summaries computed from cryptographically verified ledger records</p>
+                <p className="text-xs text-slate-400 mt-0.5">Classroom summaries from recorded attendance</p>
               </div>
               <button
                 onClick={handleDownloadReport}
@@ -1275,7 +1275,7 @@ export default function AdminDashboard() {
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-10 text-center">
                 <span className="text-5xl">📋</span>
                 <p className="font-bold text-slate-700 mt-4 text-base">No Attendance Data Recorded Yet</p>
-                <p className="text-xs text-slate-400 mt-2 max-w-md mx-auto">Audit metrics will appear here once teachers start sessions and students check in. All data is computed dynamically from on-chain verified records.</p>
+                <p className="text-xs text-slate-400 mt-2 max-w-md mx-auto">Audit metrics will appear here once teachers start sessions and students check in. </p>
               </div>
             ) : (
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-6">
@@ -1286,9 +1286,9 @@ export default function AdminDashboard() {
                     <p className="text-[10px] text-slate-400 mt-1">{avgAttendanceRate >= 75 ? 'Sufficient relative to target threshold of 75% required' : 'Below required threshold of 75% — action needed'}</p>
                   </div>
                   <div className="py-4 md:py-0 md:pl-6">
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Recorded Sessions</p>
+                    <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">{demo ? 'Completed Sessions' : 'Attendance Entries'}</p>
                     <p className="text-3xl font-black text-slate-800 mt-1">{totalRecordedSessions.toLocaleString()}</p>
-                    <p className="text-[10px] text-slate-400 mt-1">Smart-contract logs verified across active semester</p>
+                    <p className="text-[10px] text-slate-400 mt-1">Completed classroom records</p>
                   </div>
                   <div className="pt-4 md:pt-0 md:pl-6">
                     <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Defaulter Students Alert</p>
@@ -1517,7 +1517,7 @@ export default function AdminDashboard() {
                   >
                     <option value="">All Class Sections</option>
                     {sections.map(sec => {
-                      const yr = sec.year === 1 ? '1st' : sec.year === 2 ? '2nd' : sec.year === 3 ? '3rd' : '4th';
+                      const yr = ordinal(sec.year) + '';
                       return (
                         <option key={sec.id} value={sec.id}>{yr} Year - {sec.name}</option>
                       );
@@ -2242,7 +2242,7 @@ export default function AdminDashboard() {
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Allowed Sections</label>
                 <div className="border border-slate-200 rounded-xl p-3 grid grid-cols-2 gap-2 text-xs max-h-[120px] overflow-y-auto">
                   {sections.map((sec) => {
-                    const yearLabel = sec.year === 1 ? '1st Yr' : sec.year === 2 ? '2nd Yr' : sec.year === 3 ? '3rd Yr' : '4th Yr';
+                    const yearLabel = ordinal(sec.year) + ' Yr';
                     return (
                       <label key={sec.id} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 p-1 rounded">
                         <input
@@ -2317,7 +2317,7 @@ export default function AdminDashboard() {
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Assign Sections</label>
                 <div className="border border-slate-200 rounded-xl p-3 grid grid-cols-2 gap-2 text-xs max-h-[140px] overflow-y-auto">
                   {sections.map((sec) => {
-                    const yearLabel = sec.year === 1 ? '1st Yr' : sec.year === 2 ? '2nd Yr' : sec.year === 3 ? '3rd Yr' : '4th Yr';
+                    const yearLabel = ordinal(sec.year) + ' Yr';
                     return (
                       <label key={sec.id} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 p-1 rounded">
                         <input
@@ -2405,7 +2405,7 @@ export default function AdminDashboard() {
                   >
                     <option value="">Choose Section...</option>
                     {sections.map((sec) => {
-                      const yearLabel = sec.year === 1 ? '1st Yr' : sec.year === 2 ? '2nd Yr' : sec.year === 3 ? '3rd Yr' : '4th Yr';
+                      const yearLabel = ordinal(sec.year) + ' Yr';
                       return (
                         <option key={sec.id} value={sec.id}>{yearLabel} - {sec.name}</option>
                       );
@@ -2538,13 +2538,13 @@ export default function AdminDashboard() {
                   autoPlay
                   playsInline
                   muted
-                  className="w-full h-full object-cover transform scale-x-[-1]"
+                  className="face-camera w-full h-full object-cover transform scale-x-[-1]"
                 />
               )}
 
               {/* Face Target Scanner Frame */}
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-48 h-60 border-2 border-dashed border-emerald-400/80 rounded-[50%] shadow-[0_0_20px_rgba(16,185,129,0.3)] animate-pulse flex items-center justify-center">
+                <div className="h-[78%] aspect-[4/5] border-2 border-dashed border-emerald-400/80 rounded-[50%] shadow-[0_0_20px_rgba(16,185,129,0.3)] animate-pulse flex items-center justify-center">
                   <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-300 bg-slate-900/80 px-2 py-0.5 rounded-full mt-48">
                     {adminCapturedPhotoUrl ? '✓ Photo Ready' : 'Align Face Here'}
                   </span>
@@ -2662,7 +2662,7 @@ export default function AdminDashboard() {
                   >
                     <option value="">Choose Section...</option>
                     {sections.map((sec) => {
-                      const yearLabel = sec.year === 1 ? '1st Yr' : sec.year === 2 ? '2nd Yr' : sec.year === 3 ? '3rd Yr' : '4th Yr';
+                      const yearLabel = ordinal(sec.year) + ' Yr';
                       return (
                         <option key={sec.id} value={sec.id}>{yearLabel} - {sec.name}</option>
                       );
@@ -2857,7 +2857,7 @@ export default function AdminDashboard() {
       {/* Supabase & Blockchain Footer Note */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-12 pb-8 border-t border-slate-200 pt-6">
         <p className="text-center text-xs font-semibold text-slate-400 select-none">
-          🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain
+          {demo ? 'SummitAttend · Local records only · No blockchain transactions or notifications' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
         </p>
       </div>
     </div>

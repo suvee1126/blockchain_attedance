@@ -1,3 +1,5 @@
+import {faceOnly} from '../faceCrop'
+import {demo, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import jsQR from 'jsqr';
@@ -40,6 +42,15 @@ export default function StudentDashboard() {
   const [scannerStream, setScannerStream] = useState(null);
   const qrCanvasRef = useRef(null);
   const scanLoopRef = useRef(null);
+  const scannerGeneration = useRef(0)
+  const scannerFeed = useRef(null)
+  const stopFeed = () => {
+    scannerGeneration.current++
+    cancelAnimationFrame(scanLoopRef.current)
+    scannerFeed.current?.getTracks().forEach(track=>track.stop())
+    scannerFeed.current=null
+  }
+  useEffect(()=>()=>stopFeed(),[])
   const qrFileInputRef = useRef(null);
 
   // GPS location verification states
@@ -150,10 +161,12 @@ export default function StudentDashboard() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const dataUrl = event.target?.result;
       if (dataUrl) {
-        setCapturedPhotoUrl(dataUrl);
+        setCapturedPhotoUrl('')
+        try { setCapturedPhotoUrl(await faceOnly(dataUrl)) }
+        catch(err) { setCameraError(err.message); return }
         setCameraReady(true);
         setCameraError('');
       }
@@ -162,7 +175,7 @@ export default function StudentDashboard() {
   };
 
   useEffect(() => {
-    if (currentUser && currentUser.role === 'student' && !faceVerified && isFaceEnrolled) {
+    if (!demo && currentUser && currentUser.role === 'student' && !faceVerified && isFaceEnrolled) {
       startVerifyCamera();
     }
     return () => {
@@ -173,7 +186,7 @@ export default function StudentDashboard() {
   }, [currentUser, faceVerified, isFaceEnrolled]);
 
   const handleVerifyFace = async () => {
-    if (!verifyVideoRef.current) return;
+    if (!verifyVideoRef.current && !capturedPhotoUrl) return;
     setIsVerifyingFace(true);
     setVerifyError('');
     setVerifySuccess('');
@@ -184,12 +197,7 @@ export default function StudentDashboard() {
       if (!capturedBase64) {
         const video = verifyVideoRef.current;
         if (!video) throw new Error("No active camera or photo available.");
-        const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        capturedBase64 = canvas.toDataURL('image/jpeg', 0.88);
+        capturedBase64 = await faceOnly(video)
       }
 
       const res = await verifyFaceLogin(currentUser.email, '', capturedBase64);
@@ -230,7 +238,7 @@ export default function StudentDashboard() {
   // Retrieve section details
   const studentSection = sections.find(s => s.id === currentUser.sectionId);
   const sectionName = studentSection ? studentSection.name : 'Unknown Section';
-  const sectionYear = studentSection ? `${studentSection.year}th Year` : 'Unknown Year';
+  const sectionYear = studentSection ? `${ordinal(studentSection.year)} Year` : 'Unknown Year';
 
   // Get student's attendance records grouped by subject
   const studentAttendance = attendanceRecords[currentUser.id] || {};
@@ -239,7 +247,7 @@ export default function StudentDashboard() {
   const studentSubjects = subjects.filter(sub => currentUser.subjectIds.includes(sub.id));
 
   // Find active session for student's section
-  const sectionActiveSessions = activeSessions.filter(s => s.sectionId === currentUser.sectionId);
+  const sectionActiveSessions = activeSessions.filter(s => s.sectionId === currentUser.sectionId && Date.now()<Date.parse(s.startedAt)+Number(s.timerMinutes)*60000);
 
   // Combine historical records from all subjects
   const allRecords = Object.entries(studentAttendance).flatMap(([subId, data]) => {
@@ -312,6 +320,8 @@ export default function StudentDashboard() {
   const [activeFacingMode, setActiveFacingMode] = useState('environment');
 
   const startScannerCamera = async (targetFacing = 'environment') => {
+    stopFeed()
+    const generation = scannerGeneration.current
     setScannerCameraError('');
 
     // Ensure any previously active streams are stopped first
@@ -392,12 +402,18 @@ export default function StudentDashboard() {
         }).catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
       }
 
+      if (generation !== scannerGeneration.current) {
+        stream.getTracks().forEach(track=>track.stop())
+        return
+      }
+      scannerFeed.current=stream
       setScannerStream(stream);
       setActiveFacingMode(targetFacing);
 
       const attachVideo = () => {
+        if (generation !== scannerGeneration.current) return
         const video = scannerVideoRef.current;
-        if (video) {
+        if (video && video.srcObject!==stream) {
           video.srcObject = stream;
           video.setAttribute('playsinline', 'true');
           video.setAttribute('webkit-playsinline', 'true');
@@ -425,6 +441,7 @@ export default function StudentDashboard() {
   };
 
   const handleQrDataFound = async (qrRawData) => {
+    stopFeed()
     if (scanLoopRef.current) cancelAnimationFrame(scanLoopRef.current);
     try { navigator.vibrate?.(150); } catch {}
 
@@ -435,6 +452,25 @@ export default function StudentDashboard() {
       parsed = { sessionId: qrRawData, session: qrRawData };
     }
 
+    const sessions = demo ? JSON.parse(localStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
+    const match = sessions.find(s=>s.id && s.id===parsed?.sessionId)
+    const invalid = !match || match.sectionId !== currentUser.sectionId ||
+      (selectedActiveSessionId && selectedActiveSessionId !== match.id) ||
+      (parsed.subjectId && parsed.subjectId !== match.subjectId) ||
+      !(Date.now() < Date.parse(match.startedAt) + Number(match.timerMinutes)*60000)
+    if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id) || demo) {
+      scannerVideoRef.current?.srcObject?.getTracks().forEach(track=>track.stop())
+      setScanning(false)
+      if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id)) {
+        setLocationError(invalid ? 'Use an active QR for your section.' : 'Already checked in.')
+        setScanStage('failed')
+        return
+      }
+      const hash = markAttendance(match.id,currentUser.id)
+      setScanResult({success:true,hash,sessionName:subjects.find(s=>s.id===match.subjectId)?.name})
+      setScanStage('success')
+      return
+    }
     setDetectedSessionData(parsed);
     setScanStage('face');
 
@@ -455,6 +491,7 @@ export default function StudentDashboard() {
         video: { facingMode: 'user' }
       }).catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
 
+      scannerFeed.current = frontStream;
       setScannerStream(frontStream);
       setActiveFacingMode('user');
       if (scannerVideoRef.current) {
@@ -466,32 +503,28 @@ export default function StudentDashboard() {
     // Complete biometric identity match & on-chain verification
     setTimeout(async () => {
       // Biometric face verification on captured frame
-      let biometricPassed = true;
-      let biometricScore = 95.0;
+      let biometricPassed = false;
+      let biometricScore = 0;
+      let scanError = 'A registered face and a working camera are required.';
 
       if (currentStudent?.faceImage && scannerVideoRef.current) {
         try {
           const video = scannerVideoRef.current;
-          const canvas = document.createElement('canvas');
-          canvas.width = video.videoWidth || 480;
-          canvas.height = video.videoHeight || 480;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const liveSelfie = canvas.toDataURL('image/jpeg', 0.85);
-
+          const liveSelfie = await faceOnly(video)
           const matchRes = await compareFaceBiometricsClientSide(currentStudent.faceImage, liveSelfie, 0.72);
           biometricPassed = matchRes.verified;
-          biometricScore = matchRes.matchPercentage;
+          biometricScore = matchRes.matchPercentage; scanError = 'Face did not match. Please try again.';
         } catch (e) {
-          console.warn("Check-in biometric check warning:", e);
+          scanError = e.message;
         }
       }
 
       setScanning(false);
 
+      stopFeed()
       if (!biometricPassed) {
         setScanStage('failed');
-        setLocationError(`Biometric verification failed (${biometricScore}% match). Face does not match registered student '${currentStudent.name}'. Attendance denied.`);
+        setLocationError(scanError);
         return;
       }
 
@@ -594,6 +627,7 @@ export default function StudentDashboard() {
   };
 
   const closeScanner = () => {
+    stopFeed()
     if (scanLoopRef.current) cancelAnimationFrame(scanLoopRef.current);
     if (scannerStream) {
       scannerStream.getTracks().forEach(t => t.stop());
@@ -613,7 +647,7 @@ export default function StudentDashboard() {
   };
 
   // ─── POST-LOGIN REAL FACE VERIFICATION OVERLAY ───
-  if (!faceVerified) {
+  if (!demo && !faceVerified) {
     return (
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 overflow-y-auto p-4">
         {/* Background blobs */}
@@ -738,13 +772,13 @@ export default function StudentDashboard() {
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-cover transform scale-x-[-1]"
+                      className="face-camera w-full h-full object-cover transform scale-x-[-1]"
                     />
                   )}
 
                   {/* Biometric Target Reticle Overlay */}
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className={`w-40 h-52 border-2 rounded-[50%] transition-colors duration-300 flex items-center justify-center relative ${
+                    <div className={`h-[78%] aspect-[4/5] border-2 rounded-[50%] transition-colors duration-300 flex items-center justify-center relative ${
                       isVerifyingFace
                         ? 'border-emerald-400 shadow-[0_0_30px_rgba(16,185,129,0.6)] animate-pulse'
                         : 'border-blue-400/80 shadow-[0_0_18px_rgba(59,130,246,0.4)]'
@@ -1084,7 +1118,7 @@ export default function StudentDashboard() {
                   </div>
                   <h3 className="text-xl font-black tracking-tight">Point Camera at Teacher's QR Code</h3>
                   <p className="text-blue-100 text-xs max-w-lg leading-relaxed">
-                    Scan the lecture QR code displayed on the classroom screen, TV, or projector. The app will automatically decode the session and record your attendance on the blockchain.
+                    Scan the QR shown by your teacher or upload the saved QR image. Your check-in appears on the teacher’s roster.
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1587,7 +1621,7 @@ export default function StudentDashboard() {
             <p className="text-xs text-slate-500 text-center mt-0.5">
               {scanStage === 'qr' && 'Hold phone steady facing the lecture screen QR code...'}
               {scanStage === 'face' && 'QR decoded! Verifying biometric presence & GPS boundary...'}
-              {scanStage === 'success' && 'Signed and recorded on blockchain ledger'}
+              {scanStage === 'success' && (demo ? 'Recorded in this browser' : 'Attendance recorded')}
               {scanStage === 'failed' && (locationError || 'Verification requirements not satisfied')}
             </p>
 
@@ -1627,7 +1661,7 @@ export default function StudentDashboard() {
                     autoPlay
                     playsInline
                     muted
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className={`absolute inset-0 w-full h-full object-cover ${scanStage==="face"?"face-camera":""}`}
                   />
 
                   {/* Stage 1: QR Scanning Overlays */}
@@ -1685,7 +1719,7 @@ export default function StudentDashboard() {
                   <div className="w-16 h-16 rounded-full bg-emerald-500 flex items-center justify-center text-white text-3xl shadow-lg mb-3 animate-bounce">
                     ✓
                   </div>
-                  <h4 className="font-extrabold text-white text-base">Verified & Authenticated</h4>
+                  <h4 className="font-extrabold text-white text-base">QR accepted</h4>
                   <p className="text-[10px] text-emerald-400 font-bold mt-1 uppercase tracking-wider">
                     {scanResult?.sessionName || 'Class Lecture Presence Confirmed'}
                   </p>
@@ -1724,7 +1758,7 @@ export default function StudentDashboard() {
               </span>
               <span className="text-slate-400">➔</span>
               <span className={`flex-1 py-1 rounded-md border ${scanStage === 'face' ? 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
-                2. Face Scan
+                {demo ? '2. Session' : '2. Face Scan'}
               </span>
               <span className="text-slate-400">➔</span>
               <span className={`flex-1 py-1 rounded-md border ${scanStage === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : scanStage === 'failed' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
@@ -1778,11 +1812,11 @@ export default function StudentDashboard() {
                     ✓ Presence Successfully Confirmed!
                   </p>
                   <p className="text-[11px] text-emerald-600 mt-0.5">
-                    Your attendance is verified and signed on-chain.
+                    Your check-in was recorded for this session.
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide text-center">Blockchain Transaction Hash</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide text-center">{demo ? 'Local check-in reference' : 'Blockchain Transaction Hash'}</p>
                   <p className="text-center font-mono text-[10px] bg-slate-100 rounded-lg p-2 border border-slate-200 mt-1 select-all break-all text-slate-600 font-semibold">
                     {scanResult.hash}
                   </p>
@@ -1812,7 +1846,7 @@ export default function StudentDashboard() {
       {/* Supabase & Blockchain Footer Note */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-12 pb-8 border-t border-slate-200 pt-6">
         <p className="text-center text-xs font-semibold text-slate-400 select-none">
-          🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain
+          {demo ? 'SummitAttend · Local records only · No blockchain transactions or notifications' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
         </p>
       </div>
     </div>

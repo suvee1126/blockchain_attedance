@@ -1,3 +1,4 @@
+import {demo, demoStudents, demoTeachers, demoPassword, saveRoll} from './demo'
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import {
@@ -30,6 +31,7 @@ const API_BASE = typeof window !== 'undefined' && window.location.port === '5173
 
 // Safe fetch helper that guarantees no network hangs or mixed content lag
 async function safeFetchJson(url, options = {}) {
+  if (demo) return {ok:false,isJson:false}
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
   if (isHttps && (url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1'))) {
     return { ok: false, isJson: false, status: 0, data: null, error: 'Local backend skipped on HTTPS' };
@@ -143,6 +145,7 @@ function fromSupabaseRow(table, r) {
 
 // Global Supabase Helpers that run on ALL devices with non-blocking timeout
 async function syncDocToSupabase(table, docId, data, updateMask = null) {
+  if (demo) return null
   if (!docId && !data) return;
   try {
     const targetTable = table === 'password_resets' ? 'otp_verifications' : table;
@@ -164,6 +167,7 @@ async function syncDocToSupabase(table, docId, data, updateMask = null) {
 }
 
 async function deleteDocFromSupabase(table, docId) {
+  if (demo) return null
   if (!docId) return;
   try {
     let query = supabase.from(table);
@@ -180,6 +184,7 @@ async function deleteDocFromSupabase(table, docId) {
 }
 
 async function fetchSupabaseTable(table) {
+  if (demo) return null
   try {
     const targetTable = table === 'password_resets' ? 'otp_verifications' : table;
     const { data, error } = await supabase.from(targetTable).select('*').limit(500);
@@ -207,10 +212,10 @@ export function AppProvider({ children }) {
       const c = localStorage.getItem('sa_cached_students');
       if (c) {
         const parsed = JSON.parse(c);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
-    return initialStudents;
+    return demo ? [...initialStudents.map((s,i)=>({...s,name:"Sample "+(i+1),email:"sample"+(i+1)+"@example.test",password:demoPassword,parentName:"",parentPhone:"",faceImage:"",faceRegistered:false})), ...demoStudents] : initialStudents;
   });
 
   const [teachers, setTeachers] = useState(() => {
@@ -218,10 +223,10 @@ export function AppProvider({ children }) {
       const c = localStorage.getItem('sa_cached_teachers');
       if (c) {
         const parsed = JSON.parse(c);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
-    return initialTeachers;
+    return demo ? [...initialTeachers.map((t,i)=>({...t,email:"faculty"+(i+1)+"@example.test",password:demoPassword})), ...demoTeachers] : initialTeachers;
   });
 
   const [subjects, setSubjects] = useState(() => {
@@ -229,7 +234,7 @@ export function AppProvider({ children }) {
       const c = localStorage.getItem('sa_cached_subjects');
       if (c) {
         const parsed = JSON.parse(c);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
     return initialSubjects;
@@ -240,14 +245,14 @@ export function AppProvider({ children }) {
       const c = localStorage.getItem('sa_cached_sections');
       if (c) {
         const parsed = JSON.parse(c);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
     return initialSections;
   });
 
   const [currentUser, setCurrentUser] = useState(null);
-  const [attendanceRecords, setAttendanceRecords] = useState({});
+  const [attendanceRecords, setAttendanceRecords] = useState(() => demo ? JSON.parse(localStorage.getItem('demoRoll') || '{}') : {});
   const [activeSessions, setActiveSessions] = useState(() => {
     try {
       const c = localStorage.getItem('sa_active_sessions');
@@ -324,6 +329,7 @@ export function AppProvider({ children }) {
   // Listen for storage events across browser tabs
   useEffect(() => {
     const handleStorage = (e) => {
+      if (demo && e.key === 'demoRoll') setAttendanceRecords(JSON.parse(e.newValue || '{}'));
       if (e.key === 'sa_active_sessions' && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
@@ -351,6 +357,7 @@ export function AppProvider({ children }) {
   const isFetchingRef = useRef(false);
 
   const fetchSystemData = useCallback(async () => {
+    if (demo) return;
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
 
@@ -573,6 +580,7 @@ export function AppProvider({ children }) {
 
   // Supabase Realtime channel subscription for instant live syncing
   useEffect(() => {
+    if (demo) return;
     try {
       const channel = supabase
         .channel('schema-db-changes')
@@ -609,7 +617,7 @@ export function AppProvider({ children }) {
 
   const stats = useMemo(() => {
     return {
-      totalSessions: activeSessions.length + Math.round(totalTx / 10),
+      totalSessions: activeSessions.length + (demo ? new Set(Object.values(attendanceRecords).flatMap(row=>Object.values(row).flatMap(sub=>sub.records.map(r=>r.sessionId)))).size : Math.round(totalTx / 10)),
       totalUsers: students.length + teachers.length + 1,
       totalTransactions: totalTx,
       activeToday: activeSessions.length + ncRecords.filter(r => new Date(r.date).toDateString() === new Date().toDateString()).length,
@@ -667,7 +675,7 @@ export function AppProvider({ children }) {
         .flatMap(t => t.assignedSubjects);
       const uniqueSubjectIds = studentSubjectIds.length > 0 ? [...new Set(studentSubjectIds)] : subjects.map(s => s.id);
 
-      if (!attendanceRecords[student.id]) {
+      if (!demo && !attendanceRecords[student.id]) {
         setAttendanceRecords(prev => ({
           ...prev,
           [student.id]: generateSubjectAttendance(student.id, uniqueSubjectIds),
@@ -696,6 +704,12 @@ export function AppProvider({ children }) {
     }
 
     if (role === 'admin') {
+      if (demo) {
+        if (searchLower !== 'admin@example.test' || pwd !== demoPassword) throw new Error('Incorrect demo credentials.')
+        const user = {id:'admin_1',name:'Administrator',role,email:searchLower}
+        setCurrentUser(user)
+        return user
+      }
       if (['admin@summit.edu', 'admin@gmail.com', 'admin@blockchain.edu'].includes(searchLower) && pwd === 'admin123') {
         const user = { id: 'admin_1', name: 'System Administrator', role: 'admin', email: searchLower };
         setCurrentUser(user);
@@ -708,6 +722,12 @@ export function AppProvider({ children }) {
   }, [students, teachers, subjects, attendanceRecords, fetchSystemData]);
 
   const register = useCallback(async (role, userData) => {
+    if (demo) {
+      if ([...teachers,...students].some(u=>u.email?.toLowerCase()===userData.email) || userData.email==='admin@example.test')
+        throw new Error('This email is already registered.')
+      if (role==='student' && (!userData.usn || students.some(u=>u.usn?.toLowerCase()===userData.usn.toLowerCase())))
+        throw new Error('Enter a unique USN.')
+    }
     // 1. Try local backend
     const resp = await safeFetchJson(`${API_BASE}/api/auth/register`, {
       method: 'POST',
@@ -728,6 +748,7 @@ export function AppProvider({ children }) {
         id: newId,
         name: userData.name,
         email: userData.email,
+        ...(demo ? {isVerified:false,emailVerified:false} : {}),
         password: userData.password || 'pass',
         usn: userData.usn,
         sectionId: userData.sectionId,
@@ -753,6 +774,7 @@ export function AppProvider({ children }) {
         id: newId,
         name: userData.name,
         email: userData.email,
+        ...(demo ? {isVerified:false,emailVerified:false} : {}),
         password: userData.password || 'pass',
         department: userData.department || 'Computer Science',
         assignedSections: ['s1'],
@@ -770,7 +792,7 @@ export function AppProvider({ children }) {
       return user;
     }
     throw new Error('Registration failed.');
-  }, [fetchSystemData, subjects]);
+  }, [fetchSystemData, subjects, students, teachers]);
 
   const clearDatabase = useCallback(async () => {
     safeFetchJson(`${API_BASE}/api/database/clear`, { method: 'POST' });
@@ -909,39 +931,6 @@ export function AppProvider({ children }) {
     deleteDocFromFirestore('students', id);
   }, []);
 
-  const detectFace = useCallback(async (imageData) => {
-    if (!imageData || typeof imageData !== 'string' || !imageData.startsWith('data:image')) {
-      throw new Error('Invalid image captured. Please capture your face using the camera.');
-    }
-
-    try {
-      const resp = await safeFetchJson(`${API_BASE}/api/face/detect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageData }),
-        timeout: 4500
-      });
-
-      if (resp.ok && resp.data?.success) {
-        return resp.data;
-      }
-      if (resp.status === 400 && resp.data?.detail) {
-        throw new Error(resp.data.detail);
-      }
-    } catch (e) {
-      if (e.message && e.message.includes('No human face detected')) {
-        throw e;
-      }
-      // On cloud/Vercel serverless where local Python backend is not hosted, accept captured frame
-    }
-
-    return {
-      success: true,
-      thumbnail: imageData,
-      box: null
-    };
-  }, []);
-
   // ─── Face Biometrics Management ───
   const enrollStudentFace = useCallback(async (studentId, imageData) => {
     const nowIso = new Date().toISOString();
@@ -952,7 +941,8 @@ export function AppProvider({ children }) {
       body: JSON.stringify({ imageData })
     });
 
-    const thumb = resp.ok && resp.isJson && resp.data?.thumbnail ? resp.data.thumbnail : imageData;
+    if (resp.isJson && (!resp.ok || resp.data?.success === false)) throw Error(resp.data?.detail || 'Enrollment failed.')
+    const thumb = imageData;
 
     setStudents(prev => {
       const updated = prev.map(s => s.id === studentId ? {
@@ -1020,13 +1010,11 @@ export function AppProvider({ children }) {
         fetchSystemData();
         return resp.data;
       }
-      if (!resp.ok && resp.isJson && resp.data?.detail) {
-        throw new Error(resp.data.detail);
+      if (resp.isJson) {
+        throw new Error(resp.data?.detail || "Face verification failed.");
       }
     } catch (err) {
-      if (err.message && (err.message.includes('mismatch') || err.message.includes('No human face') || err.message.includes('threshold') || err.message.includes('confidence'))) {
-        throw err;
-      }
+      throw err
     }
 
     // 2. Client-side fallback for Vercel / mobile deployment
@@ -1074,17 +1062,12 @@ export function AppProvider({ children }) {
       };
     }
 
-    const userObj = { ...stud, role: 'student', subjectIds: subjects.map(s => s.id) };
-    setCurrentUser(userObj);
-    return {
-      success: true,
-      similarityPercentage: 91.0,
-      user: userObj
-    };
+    throw new Error('No enrolled face image available. Please re-enroll.')
   }, [students, subjects, fetchSystemData]);
 
   // ─── WhatsApp Absentee Notification ───
   const sendWhatsAppAbsentAlert = useCallback(async ({ studentId, parentPhone, parentName, studentName, subjectName, date, time }) => {
+    if (demo) throw new Error('Messaging is disabled in this demo.')
     const resp = await safeFetchJson(`${API_BASE}/api/notifications/whatsapp-absent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1168,7 +1151,7 @@ export function AppProvider({ children }) {
 
   // ─── Teacher: Sessions ───
   const startSession = useCallback((teacherId, subjectId, sectionId, timerMinutes, teacherLat, teacherLng) => {
-    const sessionId = `sess-${Date.now()}`;
+    const sessionId = `sess-${crypto.randomUUID()}`;
     const hash = generateBlockchainHash();
     const newSession = {
       id: sessionId,
@@ -1200,7 +1183,9 @@ export function AppProvider({ children }) {
   }, []);
 
   const endSession = useCallback((sessionId) => {
-    const session = activeSessions.find(s => s.id === sessionId);
+    const latest = demo ? JSON.parse(localStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
+    const session = latest.find(s => s.id === sessionId);
+    if (demo && session) setAttendanceRecords(saveRoll(session, students));
     if (!session) return;
 
     const sectionStudents = students.filter(st => st.sectionId === session.sectionId);
@@ -1251,7 +1236,7 @@ export function AppProvider({ children }) {
         if (s.id === sessionId && !s.presentStudents.includes(studentId)) {
           const newPresent = [...s.presentStudents, studentId];
           syncDocToFirestore('active_sessions', sessionId, { ...s, presentStudents: newPresent });
-          return { ...s, presentStudents: newPresent };
+          return { ...s, presentStudents: newPresent, checkIns: {...s.checkIns, [studentId]: {markedAt:new Date().toISOString(),hash:txHash}} };
         }
         return s;
       });
@@ -1664,7 +1649,7 @@ export function AppProvider({ children }) {
     login, logout, register, clearDatabase, fetchSystemData, refreshSessions,
     // Admin actions
     addTeacher, deleteTeacher, updateTeacherAssignments,
-    addStudent, updateStudent, deleteStudent, enrollStudentFace, removeStudentFace, verifyFaceLogin, detectFace,
+    addStudent, updateStudent, deleteStudent, enrollStudentFace, removeStudentFace, verifyFaceLogin,
     sendWhatsAppAbsentAlert,
     addSection, deleteSection,
     addSubject, deleteSubject,
