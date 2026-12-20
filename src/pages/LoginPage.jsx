@@ -543,6 +543,7 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {!demo && authMode==='login' && <a className="demo-fill" href="/demo">Open demo <span>Sample accounts →</span></a>}
           {demo && authMode==='login' && <button type="button" className="demo-fill" onClick={()=>{
             setEmail((selectedRole==='admin'?'admin':selectedRole+'1')+'@example.test')
             setPassword(demoPassword)

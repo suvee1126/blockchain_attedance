@@ -1,4 +1,4 @@
-import {demo, demoStudents, demoTeachers, demoPassword, saveRoll} from './demo'
+import {demo, appStorage, storageKey, demoStudents, demoTeachers, demoPassword, saveRoll} from './demo'
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import {
@@ -209,29 +209,29 @@ export function AppProvider({ children }) {
   // Initialize states with local cached data or seed data
   const [students, setStudents] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_students');
+      const c = appStorage.getItem('sa_cached_students');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
-    return demo ? [...initialStudents.map((s,i)=>({...s,name:"Sample "+(i+1),email:"sample"+(i+1)+"@example.test",password:demoPassword,parentName:"",parentPhone:"",faceImage:"",faceRegistered:false})), ...demoStudents] : initialStudents;
+    return demo ? demoStudents : initialStudents;
   });
 
   const [teachers, setTeachers] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_teachers');
+      const c = appStorage.getItem('sa_cached_teachers');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
       }
     } catch {}
-    return demo ? [...initialTeachers.map((t,i)=>({...t,email:"faculty"+(i+1)+"@example.test",password:demoPassword})), ...demoTeachers] : initialTeachers;
+    return demo ? demoTeachers : initialTeachers;
   });
 
   const [subjects, setSubjects] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_subjects');
+      const c = appStorage.getItem('sa_cached_subjects');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
@@ -242,7 +242,7 @@ export function AppProvider({ children }) {
 
   const [sections, setSections] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_sections');
+      const c = appStorage.getItem('sa_cached_sections');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed) && (demo || parsed.length > 0)) return parsed;
@@ -252,10 +252,10 @@ export function AppProvider({ children }) {
   });
 
   const [currentUser, setCurrentUser] = useState(null);
-  const [attendanceRecords, setAttendanceRecords] = useState(() => demo ? JSON.parse(localStorage.getItem('demoRoll') || '{}') : {});
+  const [attendanceRecords, setAttendanceRecords] = useState(() => demo ? JSON.parse(appStorage.getItem('demoRoll') || '{}') : {});
   const [activeSessions, setActiveSessions] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_active_sessions');
+      const c = appStorage.getItem('sa_active_sessions');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed)) return parsed;
@@ -269,7 +269,7 @@ export function AppProvider({ children }) {
   // ─── Marks State ───
   const [marks, setMarks] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_marks');
+      const c = appStorage.getItem('sa_cached_marks');
       if (c) {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed)) return parsed;
@@ -280,7 +280,7 @@ export function AppProvider({ children }) {
 
   const [marksLocks, setMarksLocks] = useState(() => {
     try {
-      const c = localStorage.getItem('sa_cached_marks_locks');
+      const c = appStorage.getItem('sa_cached_marks_locks');
       if (c) {
         const parsed = JSON.parse(c);
         if (parsed && typeof parsed === 'object') return parsed;
@@ -295,7 +295,7 @@ export function AppProvider({ children }) {
     const resp = await safeFetchJson(`${API_BASE}/api/system/data`);
     if (resp.ok && resp.isJson && resp.data?.activeSessions) {
       setActiveSessions(resp.data.activeSessions);
-      try { localStorage.setItem('sa_active_sessions', JSON.stringify(resp.data.activeSessions)); } catch {}
+      try { appStorage.setItem('sa_active_sessions', JSON.stringify(resp.data.activeSessions)); } catch {}
       return resp.data.activeSessions;
     }
 
@@ -304,7 +304,7 @@ export function AppProvider({ children }) {
       const fsSessions = await fetchFirestoreCollection('active_sessions');
       if (fsSessions) {
         setActiveSessions(fsSessions);
-        try { localStorage.setItem('sa_active_sessions', JSON.stringify(fsSessions)); } catch {}
+        try { appStorage.setItem('sa_active_sessions', JSON.stringify(fsSessions)); } catch {}
         return fsSessions;
       }
     } catch (e) {
@@ -313,7 +313,7 @@ export function AppProvider({ children }) {
 
     // 3. Fallback to localStorage cache
     try {
-      const cached = localStorage.getItem('sa_active_sessions');
+      const cached = appStorage.getItem('sa_active_sessions');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
@@ -329,20 +329,20 @@ export function AppProvider({ children }) {
   // Listen for storage events across browser tabs
   useEffect(() => {
     const handleStorage = (e) => {
-      if (demo && e.key === 'demoRoll') setAttendanceRecords(JSON.parse(e.newValue || '{}'));
-      if (e.key === 'sa_active_sessions' && e.newValue) {
+      if (demo && e.key === storageKey('demoRoll')) setAttendanceRecords(JSON.parse(e.newValue || '{}'));
+      if (e.key === storageKey('sa_active_sessions') && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed)) setActiveSessions(parsed);
         } catch {}
       }
-      if (e.key === 'sa_cached_marks' && e.newValue) {
+      if (e.key === storageKey('sa_cached_marks') && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed)) setMarks(parsed);
         } catch {}
       }
-      if (e.key === 'sa_cached_students' && e.newValue) {
+      if (e.key === storageKey('sa_cached_students') && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed)) setStudents(parsed);
@@ -422,7 +422,7 @@ export function AppProvider({ children }) {
             });
           });
           const merged = Array.from(map.values());
-          try { localStorage.setItem('sa_cached_students', JSON.stringify(merged)); } catch {}
+          try { appStorage.setItem('sa_cached_students', JSON.stringify(merged)); } catch {}
           return merged;
         });
       }
@@ -442,7 +442,7 @@ export function AppProvider({ children }) {
             });
           });
           const merged = Array.from(map.values());
-          try { localStorage.setItem('sa_cached_teachers', JSON.stringify(merged)); } catch {}
+          try { appStorage.setItem('sa_cached_teachers', JSON.stringify(merged)); } catch {}
           return merged;
         });
       }
@@ -454,7 +454,7 @@ export function AppProvider({ children }) {
           prev.forEach(s => map.set(s.id, s));
           fsSubjects.forEach(s => map.set(s.id, { ...map.get(s.id), ...s }));
           const merged = Array.from(map.values());
-          try { localStorage.setItem('sa_cached_subjects', JSON.stringify(merged)); } catch {}
+          try { appStorage.setItem('sa_cached_subjects', JSON.stringify(merged)); } catch {}
           return merged;
         });
       }
@@ -466,7 +466,7 @@ export function AppProvider({ children }) {
           prev.forEach(s => map.set(s.id, s));
           fsSections.forEach(s => map.set(s.id, { ...map.get(s.id), ...s }));
           const merged = Array.from(map.values());
-          try { localStorage.setItem('sa_cached_sections', JSON.stringify(merged)); } catch {}
+          try { appStorage.setItem('sa_cached_sections', JSON.stringify(merged)); } catch {}
           return merged;
         });
       }
@@ -474,7 +474,7 @@ export function AppProvider({ children }) {
       // Update Active Sessions
       if (fsSessions !== null) {
         setActiveSessions(fsSessions);
-        try { localStorage.setItem('sa_active_sessions', JSON.stringify(fsSessions)); } catch {}
+        try { appStorage.setItem('sa_active_sessions', JSON.stringify(fsSessions)); } catch {}
       }
 
       // Update NC Records
@@ -485,7 +485,7 @@ export function AppProvider({ children }) {
       // Update Marks
       if (fsMarks !== null) {
         setMarks(fsMarks);
-        try { localStorage.setItem('sa_cached_marks', JSON.stringify(fsMarks)); } catch {}
+        try { appStorage.setItem('sa_cached_marks', JSON.stringify(fsMarks)); } catch {}
       }
 
       // Update Marks Locks Config
@@ -495,7 +495,7 @@ export function AppProvider({ children }) {
           if (cfg.subjectId) lockMap[cfg.subjectId] = Boolean(cfg.locked);
         });
         setMarksLocks(lockMap);
-        try { localStorage.setItem('sa_cached_marks_locks', JSON.stringify(lockMap)); } catch {}
+        try { appStorage.setItem('sa_cached_marks_locks', JSON.stringify(lockMap)); } catch {}
       }
 
       // Reconstruct Attendance Records from Cloud Firestore if available
@@ -628,6 +628,7 @@ export function AppProvider({ children }) {
   // ─── Auth ───
   const login = useCallback(async (role, emailOrPhone, password) => {
     const rawIdent = (emailOrPhone || '').trim();
+    if (!demo && /@example\.test$/i.test(rawIdent)) throw new Error('Sample accounts work only in the demo. Select Open demo.');
     const pwd = (password || '').trim();
 
     // 1. Attempt backend database authentication first (supports Email or Mobile Number)
@@ -715,7 +716,7 @@ export function AppProvider({ children }) {
         setCurrentUser(user);
         return user;
       }
-      throw new Error("Invalid admin credentials. Use admin@gmail.com / admin123");
+      throw new Error("Invalid admin email or password.");
     }
 
     throw new Error('Invalid user role.');
@@ -760,7 +761,7 @@ export function AppProvider({ children }) {
       };
       setStudents(prev => {
         const updated = [...prev, newStud];
-        try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+        try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
         return updated;
       });
       syncDocToFirestore('students', newId, newStud);
@@ -782,7 +783,7 @@ export function AppProvider({ children }) {
       };
       setTeachers(prev => {
         const updated = [...prev, newTeacher];
-        try { localStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
+        try { appStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
         return updated;
       });
       syncDocToFirestore('teachers', newId, newTeacher);
@@ -797,12 +798,12 @@ export function AppProvider({ children }) {
   const clearDatabase = useCallback(async () => {
     safeFetchJson(`${API_BASE}/api/database/clear`, { method: 'POST' });
     try {
-      localStorage.removeItem('sa_cached_students');
-      localStorage.removeItem('sa_cached_teachers');
-      localStorage.removeItem('sa_cached_marks');
+      appStorage.removeItem('sa_cached_students');
+      appStorage.removeItem('sa_cached_teachers');
+      appStorage.removeItem('sa_cached_marks');
     } catch {}
-    setStudents(initialStudents);
-    setTeachers(initialTeachers);
+    setStudents(demo ? demoStudents : initialStudents);
+    setTeachers(demo ? demoTeachers : initialTeachers);
     setMarks([]);
   }, []);
 
@@ -821,7 +822,7 @@ export function AppProvider({ children }) {
 
     setTeachers(prev => {
       const updated = [...prev, newTeacher];
-      try { localStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -838,7 +839,7 @@ export function AppProvider({ children }) {
   const deleteTeacher = useCallback((id) => {
     setTeachers(prev => {
       const updated = prev.filter(t => t.id !== id);
-      try { localStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
       return updated;
     });
     safeFetchJson(`${API_BASE}/api/teachers/${id}`, { method: 'DELETE' });
@@ -848,7 +849,7 @@ export function AppProvider({ children }) {
   const updateTeacherAssignments = useCallback((teacherId, assignedSubjects, assignedSections) => {
     setTeachers(prev => {
       const updated = prev.map(t => (t.id === teacherId ? { ...t, assignedSubjects, assignedSections } : t));
-      try { localStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
       return updated;
     });
     safeFetchJson(`${API_BASE}/api/teachers/${teacherId}/assignments`, {
@@ -875,7 +876,7 @@ export function AppProvider({ children }) {
 
     setStudents(prev => {
       const updated = [...prev, newStudent];
-      try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -902,7 +903,7 @@ export function AppProvider({ children }) {
   const updateStudent = useCallback((studentId, updatedData) => {
     setStudents(prev => {
       const updated = prev.map(s => (s.id === studentId ? { ...s, ...updatedData } : s));
-      try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -918,7 +919,7 @@ export function AppProvider({ children }) {
   const deleteStudent = useCallback((id) => {
     setStudents(prev => {
       const updated = prev.filter(s => s.id !== id);
-      try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
       return updated;
     });
     setAttendanceRecords(prev => {
@@ -951,7 +952,7 @@ export function AppProvider({ children }) {
         faceImage: thumb,
         faceEnrolledAt: nowIso
       } : s);
-      try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -982,7 +983,7 @@ export function AppProvider({ children }) {
         faceImage: '',
         faceEnrolledAt: ''
       } : s);
-      try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1097,7 +1098,7 @@ export function AppProvider({ children }) {
     const newSection = { ...section, id: newId };
     setSections(prev => {
       const updated = [...prev, newSection];
-      try { localStorage.setItem('sa_cached_sections', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_sections', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1113,7 +1114,7 @@ export function AppProvider({ children }) {
   const deleteSection = useCallback((id) => {
     setSections(prev => {
       const updated = prev.filter(s => s.id !== id);
-      try { localStorage.setItem('sa_cached_sections', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_sections', JSON.stringify(updated)); } catch {}
       return updated;
     });
     safeFetchJson(`${API_BASE}/api/sections/${id}`, { method: 'DELETE' });
@@ -1126,7 +1127,7 @@ export function AppProvider({ children }) {
     const newSubject = { ...subject, id: newId };
     setSubjects(prev => {
       const updated = [...prev, newSubject];
-      try { localStorage.setItem('sa_cached_subjects', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_subjects', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1142,7 +1143,7 @@ export function AppProvider({ children }) {
   const deleteSubject = useCallback((id) => {
     setSubjects(prev => {
       const updated = prev.filter(s => s.id !== id);
-      try { localStorage.setItem('sa_cached_subjects', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_subjects', JSON.stringify(updated)); } catch {}
       return updated;
     });
     safeFetchJson(`${API_BASE}/api/subjects/${id}`, { method: 'DELETE' });
@@ -1168,7 +1169,7 @@ export function AppProvider({ children }) {
 
     setActiveSessions(prev => {
       const updated = [newSession, ...prev.filter(s => s.id !== sessionId)];
-      try { localStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1183,7 +1184,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const endSession = useCallback((sessionId) => {
-    const latest = demo ? JSON.parse(localStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
+    const latest = demo ? JSON.parse(appStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
     const session = latest.find(s => s.id === sessionId);
     if (demo && session) setAttendanceRecords(saveRoll(session, students));
     if (!session) return;
@@ -1224,7 +1225,7 @@ export function AppProvider({ children }) {
 
     setActiveSessions(prev => {
       const updated = prev.filter(s => s.id !== sessionId);
-      try { localStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
       return updated;
     });
   }, [activeSessions, students, subjects]);
@@ -1240,7 +1241,7 @@ export function AppProvider({ children }) {
         }
         return s;
       });
-      try { localStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1378,7 +1379,7 @@ export function AppProvider({ children }) {
       prev.forEach(item => map.set(item.id, item));
       prepared.forEach(item => map.set(item.id, item));
       const updated = Array.from(map.values());
-      try { localStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1401,7 +1402,7 @@ export function AppProvider({ children }) {
   const deleteMark = useCallback(async (markId) => {
     setMarks(prev => {
       const updated = prev.filter(m => m.id !== markId);
-      try { localStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1413,13 +1414,13 @@ export function AppProvider({ children }) {
   const toggleMarksLock = useCallback(async (subjectId, locked) => {
     setMarksLocks(prev => {
       const updated = { ...prev, [subjectId]: locked };
-      try { localStorage.setItem('sa_cached_marks_locks', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_marks_locks', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
     setMarks(prev => {
       const updated = prev.map(m => m.subjectId === subjectId ? { ...m, locked } : m);
-      try { localStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
+      try { appStorage.setItem('sa_cached_marks', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
@@ -1437,6 +1438,7 @@ export function AppProvider({ children }) {
   // ─── Real Email & Mobile OTP Verification & Password Security Functions ───
 
   const sendOtp = useCallback(async (identifier, role, purpose = "verification", method = "email") => {
+    if (demo) throw new Error('Email delivery is disabled in the demo.')
     const cleanId = (identifier || '').trim();
     const payload = {
       identifier: cleanId,
@@ -1496,6 +1498,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const verifyOtp = useCallback(async (identifier, role, otp, purpose = "verification", method = "email") => {
+    if (demo) throw new Error('Email delivery is disabled in the demo.')
     const cleanId = (identifier || '').trim();
     const payload = {
       identifier: cleanId,
@@ -1606,14 +1609,14 @@ export function AppProvider({ children }) {
     if (role === 'student') {
       setStudents(prev => {
         const updated = prev.map(s => String(s.id) === String(userId) ? { ...s, isActive } : s);
-        try { localStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
+        try { appStorage.setItem('sa_cached_students', JSON.stringify(updated)); } catch {}
         return updated;
       });
       syncDocToFirestore('students', String(userId), { isActive }, ['isActive']).catch(() => {});
     } else if (role === 'teacher') {
       setTeachers(prev => {
         const updated = prev.map(t => String(t.id) === String(userId) ? { ...t, isActive } : t);
-        try { localStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
+        try { appStorage.setItem('sa_cached_teachers', JSON.stringify(updated)); } catch {}
         return updated;
       });
       syncDocToFirestore('teachers', String(userId), { isActive }, ['isActive']).catch(() => {});

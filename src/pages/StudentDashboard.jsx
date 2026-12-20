@@ -1,5 +1,5 @@
 import {faceOnly} from '../faceCrop'
-import {demo, yearLabel as ordinal, demoPassword} from '../demo'
+import {demo, appStorage, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import jsQR from 'jsqr';
@@ -452,7 +452,7 @@ export default function StudentDashboard() {
       parsed = { sessionId: qrRawData, session: qrRawData };
     }
 
-    const sessions = demo ? JSON.parse(localStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
+    const sessions = demo ? JSON.parse(appStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
     const match = sessions.find(s=>s.id && s.id===parsed?.sessionId)
     const invalid = !match || match.sectionId !== currentUser.sectionId ||
       (selectedActiveSessionId && selectedActiveSessionId !== match.id) ||

@@ -1,4 +1,11 @@
-export const demo = import.meta.env.MODE === 'demo'
+export const demoPath = /^\/demo(?:\/|$)/.test(window.location.pathname)
+export const demo = import.meta.env.MODE === 'demo' || demoPath
+export const storageKey = key => demo ? 'summit-demo:' + key : key
+export const appStorage = {
+  getItem: key => window.localStorage.getItem(storageKey(key)),
+  setItem: (key,value) => window.localStorage.setItem(storageKey(key),value),
+  removeItem: key => window.localStorage.removeItem(storageKey(key))
+}
 export const yearLabel = year => ['','1st','2nd','3rd','4th'][Number(year)] || String(year)
 export const demoPassword = 'Summit@123'
 export const demoTeachers = Array.from({length:5},(_,i)=>({
@@ -12,7 +19,7 @@ export const demoStudents = Array.from({length:10},(_,i)=>({
   faceRegistered:false,isVerified:false,emailVerified:false,isActive:true,parentName:'',parentPhone:''
 }))
 export function saveRoll(session, students) {
-  const data = JSON.parse(localStorage.getItem('demoRoll') || '{}')
+  const data = JSON.parse(appStorage.getItem('demoRoll') || '{}')
   for(const student of students.filter(s=>s.sectionId===session.sectionId)){
     const row = data[student.id] ??= {}
     const entry = row[session.subjectId] ??= {records:[]}
@@ -26,6 +33,6 @@ export function saveRoll(session, students) {
     entry.absentCount=entry.totalClasses-entry.presentCount
     entry.percentage=Math.round(100*entry.presentCount/entry.totalClasses)
   }
-  localStorage.setItem('demoRoll',JSON.stringify(data))
+  appStorage.setItem('demoRoll',JSON.stringify(data))
   return data
 }

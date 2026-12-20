@@ -18,7 +18,7 @@ function App() {
         <Route path="/teacher" element={currentUser?.role === 'teacher' ? <TeacherDashboard /> : <Navigate to='/' replace />} />
         <Route path="/admin" element={currentUser?.role === 'admin' ? <AdminDashboard /> : <Navigate to='/' replace />} />
       </Routes>
-      {demo ? <div className="demo-note">Local demo · Fictional data only · QR check-in · Location and ledger simulated</div> : <Analytics />}
+      {demo ? <div className="demo-note">Demo · Fictional data only · QR check-in · Location and ledger simulated</div> : <Analytics />}
     </>
   )
 }

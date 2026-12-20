@@ -1,4 +1,4 @@
-import {demo, yearLabel as ordinal, demoPassword} from '../demo'
+import {demo, demoPath, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext';
@@ -601,7 +601,7 @@ export default function TeacherDashboard() {
                       link.download='attendance.png'
                       link.click()
                     }}>Save QR image ↓</button>}
-                    {demo && <a href="/" target="_blank" rel="noopener" className="text-blue-600 text-sm font-bold">Open student sign-in ↗</a>}
+                    {demo && <a href={demoPath ? '/demo' : '/'} target="_blank"  rel="noopener" className="text-blue-600 text-sm font-bold">Open student sign-in ↗</a>}
                     {teacherLocation && (
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1 w-full text-left">
                         <p className="font-bold text-slate-700 flex items-center gap-1.5">

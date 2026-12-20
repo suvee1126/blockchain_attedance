@@ -1888,7 +1888,7 @@ export default function AdminDashboard() {
             {
               id: 'admin_root',
               name: 'System Administrator',
-              email: 'admin@blockchain.edu',
+              email: demo ? 'admin@example.test' : 'admin@blockchain.edu',
               phone: '+91 9999999999',
               phoneVerified: true,
               emailVerified: true,
