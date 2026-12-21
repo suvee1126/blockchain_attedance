@@ -76,9 +76,13 @@ export default function CloudProvider({context:Context,children}){
   }
   async function login(role,email,password){
     const subjects=await loadCatalog()
-    const {user}=await result(db.auth.signInWithPassword({email,password}))
+    const {data,error}=await db.auth.signInWithPassword({email,password})
+    if(error?.code==='invalid_credentials')throw Error('Email or password incorrect. Use your website account or select Forgot Password.')
+    if(error)throw error
+    const {user}=data
     try{
       const profile=await result(db.from(role==='admin'?'admins':role+'s').select('*').eq('id',user.id).maybeSingle())
+      if(!profile && role==='admin')throw Error('Your email and password are correct, but this account has no admin access. Ask the project owner to assign your user ID in the admins table.')
       if(!profile)throw Error('Select the role registered for this email.')
       if(role==='teacher'&&!profile.is_verified)throw Error('Teacher account awaiting administrator approval.')
       const account={...camel(profile),role,email:user.email,subjectIds:subjects.map(s=>s.id)}

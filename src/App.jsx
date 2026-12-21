@@ -13,6 +13,7 @@ function App() {
   return (
     <>
       <Routes>
+        {!demo && <Route path="/demo/*" element={<Navigate to="/" replace />} />}
         <Route path="/connection-check" element={<LoginPage />} />
         <Route path="/" element={<LoginPage />} />
         <Route path="/student" element={currentUser?.role === 'student' ? <StudentDashboard /> : <Navigate to='/' replace />} />

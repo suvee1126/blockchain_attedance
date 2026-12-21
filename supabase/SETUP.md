@@ -8,4 +8,4 @@ Use the single attendance migration in this directory's migrations folder on the
 4. Register a student with a unique USN in Section A. Sign in and enroll a face with consent. Use two devices to open a teacher session and scan the QR as the student. End the session and check attendance_records.
 5. Test with consenting test users first. Face comparison runs in the browser. Server checks include enrollment, class, time, duplicate prevention and distance from submitted coordinates. The server cannot attest to device GPS or face match. Enrollment is self-service. A school should verify student identities, define biometric retention and deletion procedures, and add trusted verification before using this for official attendance.
 
-The hosted schema is separate from GitHub deployments. No existing data is imported. Demo accounts remain isolated on /demo.
+The hosted schema is separate from GitHub deployments. No existing data is imported. Production always uses Supabase Auth. Old /demo links return to the live login. Sample accounts are only available with the separate local npm run demo command.

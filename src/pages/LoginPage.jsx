@@ -223,6 +223,11 @@ export default function LoginPage() {
     const cleanEmail = email.trim();
     const cleanPwd = password.trim();
 
+    if (!demo && /@example\.test$/i.test(cleanEmail)) {
+      setError('Use the email and password you registered for this website. Sample accounts cannot sign in.')
+      return
+    }
+
     if (!cleanEmail || !cleanPwd) {
       setError('Enter your email and password.');
       return;
@@ -543,7 +548,6 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {!demo && authMode==='login' && <a className="demo-fill" href="/demo">Open demo <span>Sample accounts →</span></a>}
           {demo && authMode==='login' && <button type="button" className="demo-fill" onClick={()=>{
             setEmail((selectedRole==='admin'?'admin':selectedRole+'1')+'@example.test')
             setPassword(demoPassword)
@@ -551,6 +555,11 @@ export default function LoginPage() {
           {authMode === 'login' ? (
             /* ── Login Form (Quick Credentials Completely Removed) ── */
             <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
+              {!demo && selectedRole === 'admin' && (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Sign in with the email assigned admin access for this website.
+                </p>
+              )}
               {/* Email / Identifier */}
               <div className="space-y-1">
                 <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">
