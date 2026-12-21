@@ -392,14 +392,14 @@ export default function TeacherDashboard() {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black text-slate-800 font-heading">Faculty Panel</h1>
-            <p className="text-sm text-slate-500 mt-0.5">Control live classrooms, generate QR codes with custom timers, and excuse absences on-chain.</p>
+            <p className="text-sm text-slate-500 mt-0.5">Start a timed QR session, check the roster and review absences.</p>
           </div>
-          <button
+          {demo && <button
             onClick={() => setShowBlockchainModal(true)}
             className="self-start md:self-auto inline-flex items-center gap-2 px-4 py-2 border border-blue-200 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold transition-all shadow-sm cursor-pointer"
           >
-            ⛓️ View Ledger Transactions
-          </button>
+            View simulated ledger
+          </button>}
         </div>
 
         {/* Tab Switcher */}
@@ -581,7 +581,7 @@ export default function TeacherDashboard() {
                         Class Session Active
                       </span>
                       <p className="text-2xl font-black text-slate-800 mt-2 font-mono">{formatTimeLeft(timeLeft)}</p>
-                      <p className="text-[10px] text-slate-400 mt-1">Timer counts down to auto-lock session on-chain</p>
+                      <p className="text-[10px] text-slate-400 mt-1">Keep this tab open to save the roster when time runs out.</p>
                     </div>
 
                     <button
@@ -729,7 +729,7 @@ export default function TeacherDashboard() {
                                   Tx: {shortenHash(student.hash)}
                                 </span>
                                 <span className="inline-flex items-center gap-0.5 text-[8px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded-full uppercase leading-none">
-                                  Verified on Blockchain ✅
+                                  Recorded
                                 </span>
                               </div>
                             ) : (
@@ -873,7 +873,7 @@ export default function TeacherDashboard() {
                                       Tx: {shortenHash(student.hash)}
                                     </span>
                                     <span className="inline-flex items-center gap-0.5 text-[8px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded-full uppercase leading-none">
-                                      Verified on Blockchain ✅
+                                      Recorded
                                     </span>
                                   </div>
                                 ) : (
@@ -1326,7 +1326,7 @@ export default function TeacherDashboard() {
 
             <h3 className="font-extrabold text-slate-900 text-lg mt-2">Excused Absence (NC) Registration</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Marking <span className="font-bold text-slate-800">{selectedAbsentStudent?.name} ({selectedAbsentStudent?.usn})</span> as NC. This excuse will generate a verified blockchain entry.
+              Marking <span className="font-bold text-slate-800">{selectedAbsentStudent?.name} ({selectedAbsentStudent?.usn})</span> as NC. This creates a separate excuse record.
             </p>
 
             <form onSubmit={submitNC} className="mt-4 space-y-4">
@@ -1354,7 +1354,7 @@ export default function TeacherDashboard() {
                   type="submit"
                   className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm cursor-pointer"
                 >
-                  Confirm NC on Blockchain
+                  Confirm excuse
                 </button>
               </div>
             </form>
@@ -1375,7 +1375,7 @@ export default function TeacherDashboard() {
 
             <h3 className="font-extrabold text-slate-900 text-lg mt-2">Retroactive Excused Absence (NC)</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Marking <span className="font-bold text-slate-800">{selectedHistoryAbsentStudent?.name} ({selectedHistoryAbsentStudent?.usn})</span> as NC for the lecture on <span className="font-bold text-blue-600">{formatDate(selectedHistoryDate)}</span>. This excuse will generate a verified blockchain entry.
+              Marking <span className="font-bold text-slate-800">{selectedHistoryAbsentStudent?.name} ({selectedHistoryAbsentStudent?.usn})</span> as NC for the lecture on <span className="font-bold text-blue-600">{formatDate(selectedHistoryDate)}</span>. This creates a separate excuse record.
             </p>
 
             <form onSubmit={submitHistoryNC} className="mt-4 space-y-4">
@@ -1403,7 +1403,7 @@ export default function TeacherDashboard() {
                   type="submit"
                   className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm cursor-pointer"
                 >
-                  Confirm NC on Blockchain
+                  Confirm excuse
                 </button>
               </div>
             </form>
@@ -1638,7 +1638,7 @@ export default function TeacherDashboard() {
       {/* Supabase & Blockchain Footer Note */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-12 pb-8 border-t border-slate-200 pt-6">
         <p className="text-center text-xs font-semibold text-slate-400 select-none">
-          {demo ? 'SummitAttend · Local records only · Manual WhatsApp drafts only' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
+          {demo ? 'SummitAttend · Local records only · Manual WhatsApp drafts only' : 'SummitAttend · Attendance stored in Supabase'}
         </p>
       </div>
     </div>

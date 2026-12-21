@@ -224,7 +224,7 @@ export default function LoginPage() {
     const cleanPwd = password.trim();
 
     if (!cleanEmail || !cleanPwd) {
-      setError('Please fill in both your email/USN and password.');
+      setError('Enter your email and password.');
       return;
     }
 
@@ -290,16 +290,19 @@ export default function LoginPage() {
         setRegFaceImage(''); setRegFaceThumbnail(''); navigate('/'+account.role)
         return
       }
+      if(selectedRole==='student' && !sections.length)throw Error('Wait for the class sections to load, then retry.')
       const activated=await register(selectedRole,{name:cleanName,email:cleanEmail,password:cleanPwd,
         sectionId:regSectionId || sections[0]?.id, usn:regUsn.trim(),department:regDept.trim(),
         parentName:regParentName.trim(),parentPhone:regParentPhone.trim()})
       setAuthMode('login')
       setEmail(cleanEmail)
       setPassword('')
+      setRegPassword('')
+      setRegConfirmPassword('')
       setSuccessMsg((activated?'Account created. ':'Check your email to confirm your account. ')+
         (selectedRole==='teacher'?'An administrator must approve your teacher account.':'Sign in to enroll your face.'))
     } catch (err) {
-      setError(err.message || 'Failed to dispatch verification code. Please check your details.');
+      setError(err.message || 'Registration failed. Please check your details.');
     } finally {
       setIsLoading(false);
     }
@@ -482,7 +485,7 @@ export default function LoginPage() {
             Summit<span className="text-blue-500">Attend</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1 max-w-[280px] sm:max-w-xs">
-            Cryptographic Attendance Ledger & Academic Management Platform
+            Attendance and academic records
           </p>
         </div>
 
@@ -551,11 +554,12 @@ export default function LoginPage() {
               {/* Email / Identifier */}
               <div className="space-y-1">
                 <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  Email Address {selectedRole === 'student' && '/ College USN'}
+                  Email Address {demo && selectedRole === 'student' && '/ College USN'}
                 </label>
                 <input
-                  type="text"
-                  placeholder={selectedRole === 'student' ? 'e.g. student@gmail.com or USN' : 'e.g. name@gmail.com'}
+                  type={demo ? 'text' : 'email'}
+                  autoComplete="username"
+                  placeholder={demo && selectedRole === 'student' ? 'e.g. student@gmail.com or USN' : 'e.g. name@gmail.com'}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
