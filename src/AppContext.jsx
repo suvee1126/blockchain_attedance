@@ -742,7 +742,10 @@ export function AppProvider({ children }) {
       return resp.data.user;
     }
 
-    // 2. Centralized Cloud Firestore write for cross-device consistency
+    // Never fall back to storing credentials in a public table or browser cache.
+    if (!demo) {
+      throw new Error('Registration unavailable. The account service is not configured. No registration was confirmed.')
+    }
     if (role === 'student') {
       const newId = Date.now();
       const newStud = {

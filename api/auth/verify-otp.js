@@ -1,6 +1,6 @@
 // Supabase REST endpoint for centralized OTP verification
-const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://qheqjumkbqczmygfymwe.supabase.co').replace(/\/$/, '');
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || 'sb_publishable_hp-QiVaif8bW6GDtWzweyw_O3But7xN';
+const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://hnamxnevycyfpiiaxnel.supabase.co').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || 'sb_publishable_bp_hbXpLlW74jamKP7dmug_9mCoVFEy';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

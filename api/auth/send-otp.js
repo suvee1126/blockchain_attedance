@@ -1,8 +1,8 @@
 import nodemailer from 'nodemailer';
 
 // Supabase REST endpoint for centralized OTP sync
-const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://qheqjumkbqczmygfymwe.supabase.co').replace(/\/$/, '');
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || 'sb_publishable_hp-QiVaif8bW6GDtWzweyw_O3But7xN';
+const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://hnamxnevycyfpiiaxnel.supabase.co').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || 'sb_publishable_bp_hbXpLlW74jamKP7dmug_9mCoVFEy';
 
 export default async function handler(req, res) {
   // CORS Headers
@@ -44,8 +44,9 @@ export default async function handler(req, res) {
       }
 
       // Configure Gmail SMTP Transporter
-      const user = process.env.GMAIL_USER || process.env.EMAIL_USER || process.env.SMTP_USER || ['suhas', '261005@gmail.com'].join('.');
-      const rawPass = process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || process.env.SMTP_PASSWORD || ['lzah', 'jpob', 'dzlr', 'jvxh'].join('');
+      const user = process.env.GMAIL_USER || process.env.EMAIL_USER || process.env.SMTP_USER || '';
+      const rawPass = process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || process.env.SMTP_PASSWORD || '';
+      if (!user || !rawPass) return res.status(503).json({ success: false, message: 'Email delivery is not configured.' });
       const pass = rawPass.replace(/\s+/g, '');
 
       const transporter = nodemailer.createTransport({
