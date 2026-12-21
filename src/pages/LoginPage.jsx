@@ -290,17 +290,14 @@ export default function LoginPage() {
         setRegFaceImage(''); setRegFaceThumbnail(''); navigate('/'+account.role)
         return
       }
-      const targetIdentifier = verificationMethod === 'email' ? cleanEmail : cleanPhone;
-      const otpRes = await sendOtp(targetIdentifier, selectedRole, 'verification', verificationMethod);
-      setOtpSentIdentifier(targetIdentifier);
-      setOtpSentMethod(verificationMethod);
-      setOtpTimer(300); // 5 minutes expiration
-      setShowOtpModal(true);
-      if (otpRes?.emailSent !== false) {
-        setSuccessMsg(`Verification code dispatched to ${targetIdentifier}. Valid for 5 minutes.`);
-      } else {
-        setSuccessMsg(`Verification code ready for ${targetIdentifier}. (Network note: Port 587 is blocked on this Wi-Fi. Check Supabase 'otp_verifications' table for the code).`);
-      }
+      const activated=await register(selectedRole,{name:cleanName,email:cleanEmail,password:cleanPwd,
+        sectionId:regSectionId || sections[0]?.id, usn:regUsn.trim(),department:regDept.trim(),
+        parentName:regParentName.trim(),parentPhone:regParentPhone.trim()})
+      setAuthMode('login')
+      setEmail(cleanEmail)
+      setPassword('')
+      setSuccessMsg((activated?'Account created. ':'Check your email to confirm your account. ')+
+        (selectedRole==='teacher'?'An administrator must approve your teacher account.':'Sign in to enroll your face.'))
     } catch (err) {
       setError(err.message || 'Failed to dispatch verification code. Please check your details.');
     } finally {
@@ -575,6 +572,11 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if(!demo){
+                        if(!email.includes('@'))return setError('Enter your email address first.')
+                        forgotPasswordRequest(email.trim()).then(()=>setSuccessMsg('Check your email for a reset link.')).catch(e=>setError(e.message))
+                        return
+                      }
                       setForgotEmail(email);
                       setForgotRole(selectedRole);
                       setForgotStep(1);
@@ -672,7 +674,7 @@ export default function LoginPage() {
               {/* Email */}
               <div className="space-y-1">
                 <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  {demo ? 'Email address (fictional addresses accepted)' : 'Valid Email Address (Verification Code will be sent)'}
+                  {demo ? 'Email address (fictional addresses accepted)' : 'Email address'}
                 </label>
                 <input
                   type="email"
@@ -746,66 +748,7 @@ export default function LoginPage() {
                     </div>
                   </div>
 
-                  {/* Face Registration Section */}
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                        </svg>
-                        Face Registration
-                      </label>
-                      {regFaceImage && (
-                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                          ✓ Face Captured
-                        </span>
-                      )}
-                    </div>
-
-                    {!regFaceImage ? (
-                      <div className="p-3 rounded-xl border border-dashed border-blue-200 bg-blue-50/40 text-center space-y-2">
-                        <p className="text-[11px] text-slate-600">
-                          {demo ? 'Preview the face crop locally. Demo registration discards this image.' : 'Only the detected face is saved.'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleStartFaceScan}
-                          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition active:scale-95"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                          </svg>
-                          <span>Scan Face</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <img
-                            src={regFaceThumbnail || regFaceImage}
-                            alt="Captured Face"
-                            className="w-11 h-11 rounded-lg object-cover border-2 border-emerald-400 shadow-sm"
-                          />
-                          <div>
-                            <p className="text-xs font-bold text-emerald-800">
-                              ✓ Face Captured & Validated
-                            </p>
-                            <p className="text-[10px] text-slate-500">
-                              Ready to permanently save in Supabase
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleRetakeFaceScan}
-                          className="text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 px-2.5 py-1.5 rounded-lg shadow-2xs transition active:scale-95"
-                        >
-                          Retake Scan
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <p className="text-xs text-slate-600">Enroll your face on first sign-in. Your cropped portrait is stored privately for attendance checks.</p>
                 </>
               )}
 
@@ -892,7 +835,7 @@ export default function LoginPage() {
                 disabled={isLoading}
                 className="w-full flex items-center justify-center gap-2 rounded-xl py-3 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 transition-all shadow-md min-h-[46px] cursor-pointer"
               >
-                {demo ? 'Create demo account' : isLoading ? 'Sending Verification Code…' : `Verify with ${verificationMethod === 'email' ? 'Email' : 'Mobile OTP'} & Create Account`}
+                {demo ? 'Create demo account' : isLoading ? 'Creating account…' : 'Create account'}
               </button>
             </form>
           )}

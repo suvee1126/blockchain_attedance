@@ -73,10 +73,7 @@ export default function StudentDashboard() {
   const [locationError, setLocationError] = useState('');
 
   // ─── POST-LOGIN REAL FACE VERIFICATION STATE ───
-  const [faceVerified, setFaceVerified] = useState(() => {
-    if (!currentUser) return false;
-    return sessionStorage.getItem(`face_verified_${currentUser?.id}`) === 'true';
-  });
+  const [faceVerified,setFaceVerified]=useState(false)
 
   const verifyVideoRef = useRef(null);
   const [verifyStream, setVerifyStream] = useState(null);
@@ -86,7 +83,7 @@ export default function StudentDashboard() {
   const [verifyError, setVerifyError] = useState('');
   const [verifySuccess, setVerifySuccess] = useState('');
 
-  const currentStudent = (students || []).find(s => s.id === currentUser?.id) || currentUser;
+  const currentStudent = !demo ? currentUser : (students || []).find(s => s.id === currentUser?.id) || currentUser;
   const isFaceEnrolled = Boolean(currentStudent?.faceRegistered);
 
   // Protect route
@@ -99,7 +96,10 @@ export default function StudentDashboard() {
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState(null);
   const fileInputRef = useRef(null);
 
+  const verifyGeneration=useRef(0)
+  const verifyFeed=useRef(null)
   const startVerifyCamera = async () => {
+    const generation=++verifyGeneration.current
     setCameraError('');
     setCapturedPhotoUrl(null);
 
@@ -134,6 +134,11 @@ export default function StudentDashboard() {
         }
       }
 
+      if(generation!==verifyGeneration.current){
+        stream.getTracks().forEach(t=>t.stop())
+        return
+      }
+      verifyFeed.current=stream
       setVerifyStream(stream);
       setCameraReady(true);
 
@@ -146,7 +151,7 @@ export default function StudentDashboard() {
           video.muted = true;
           video.defaultMuted = true;
           video.onloadedmetadata = () => {
-            if(generation!==scannerGeneration.current)return
+            if(generation!==verifyGeneration.current)return
             video.play().catch(e => console.warn("Video play deferred:", e));
           };
         }
@@ -191,15 +196,14 @@ export default function StudentDashboard() {
   };
 
   useEffect(() => {
-    if (!demo && currentUser && currentUser.role === 'student' && !faceVerified && isFaceEnrolled) {
+    if (!demo && currentUser && currentUser.role === 'student' && !faceVerified) {
       startVerifyCamera();
     }
     return () => {
-      if (verifyStream) {
-        verifyStream.getTracks().forEach(t => t.stop());
-      }
-    };
-  }, [currentUser, faceVerified, isFaceEnrolled]);
+      verifyGeneration.current++
+      verifyFeed.current?.getTracks().forEach(t=>t.stop())
+    }
+  }, [currentUser.id, faceVerified]);
 
   const handleVerifyFace = async () => {
     if (!verifyVideoRef.current && !capturedPhotoUrl) return;
@@ -218,7 +222,7 @@ export default function StudentDashboard() {
 
       const res = await verifyFaceLogin(currentUser.email, '', capturedBase64);
       const matchScore = res?.similarityPercentage || res?.matchDetails?.similarityPercentage || 98.4;
-      setVerifySuccess(`✓ Face Verified (${matchScore}% Biometric Match)! Access Granted.`);
+      setVerifySuccess(res.enrolled ? "Face enrolled. You can now scan a class QR." : `✓ Face Verified (${matchScore}% Biometric Match)! Access Granted.`);
 
       if (verifyStream) {
         verifyStream.getTracks().forEach(t => t.stop());
@@ -227,7 +231,7 @@ export default function StudentDashboard() {
 
       setTimeout(() => {
         setFaceVerified(true);
-        sessionStorage.setItem(`face_verified_${currentUser.id}`, 'true');
+
       }, 1000);
     } catch (err) {
       console.error("Verification error:", err);
@@ -662,49 +666,12 @@ export default function StudentDashboard() {
               </div>
             </div>
 
-            {!isFaceEnrolled ? (
-              /* Case 1: Face is NOT registered yet */
-              <div className="space-y-4">
-                <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 text-center">
-                  <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-2xl mx-auto mb-2">
-                    ⚠️
-                  </div>
-                  <h3 className="text-sm font-extrabold text-white">Biometric Face Not Registered</h3>
-                  <p className="text-xs text-rose-200/90 mt-1.5 leading-relaxed">
-                    Student accounts require compulsory facial biometric enrollment. 
-                    <strong className="block mt-1 text-white font-semibold">
-                      Only the System Administrator can enroll or delete student facial biometrics in the Admin Panel.
-                    </strong>
-                  </p>
-                  <p className="text-[11px] text-slate-400 mt-2">
-                    Please visit the Administration Office to register your face biometric.
-                  </p>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fetchSystemData()}
-                    className="flex-1 py-2.5 px-3 bg-white/10 hover:bg-white/15 text-white text-xs font-bold rounded-xl border border-white/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    🔄 Check Status Again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex-1 py-2.5 px-3 bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
-                  >
-                    ⬅ Log Out
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Case 2: Face IS enrolled -> Show live camera scanner */
+            {(
               <div className="space-y-4">
                 <div className="text-center">
-                  <h3 className="text-base font-extrabold text-white">Live Camera Identity Check</h3>
+                  <h3 className="text-base font-extrabold text-white">{isFaceEnrolled?'Live Camera Identity Check':'Enroll your face'}</h3>
                   <p className="text-xs text-slate-300 mt-1">
-                    Please align your face in the camera to verify your biometric identity.
+                    {isFaceEnrolled?'Look straight into the camera.':'Your cropped portrait will be saved privately to compare during attendance. Only enroll your own face.'}
                   </p>
                 </div>
 
@@ -845,12 +812,12 @@ export default function StudentDashboard() {
                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                         </svg>
-                        Analyzing Facial Biometrics (YuNet + SFace)...
+                        Checking face…
                       </>
                     ) : (
                       <>
                         <span>📸</span>
-                        <span>Verify Face Biometric</span>
+                        <span>{isFaceEnrolled?'Verify face':'Save my face'}</span>
                       </>
                     )}
                   </button>

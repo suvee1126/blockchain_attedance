@@ -11,7 +11,7 @@ import { SummitLogo } from '../components/SummitLogo';
 export default function TeacherDashboard() {
   const navigate = useNavigate();
   const {
-    currentUser,
+    currentUser, logout,
     subjects,
     sections,
     students,
@@ -376,7 +376,7 @@ export default function TeacherDashboard() {
                 <p className="text-xs font-bold text-slate-800">{currentUser.name}</p>
               </div>
               <button
-                onClick={navigate.bind(null, '/')}
+                onClick={()=>{logout();navigate('/')}}
                 className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 border border-slate-200 text-xs font-semibold rounded-lg bg-white text-slate-600 hover:bg-slate-50 hover:text-blue-600 transition-colors shadow-sm cursor-pointer"
               >
                 Logout

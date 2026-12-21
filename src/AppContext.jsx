@@ -1,3 +1,4 @@
+import CloudProvider from './CloudProvider'
 import {demo, appStorage, storageKey, demoStudents, demoTeachers, demoPassword, saveRoll} from './demo'
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
@@ -206,6 +207,10 @@ const fetchFirestoreCollection = fetchSupabaseTable;
 function parseFirestoreDoc(doc) { return doc; }
 
 export function AppProvider({ children }) {
+  return demo ? <DemoProvider>{children}</DemoProvider> : <CloudProvider context={AppContext}>{children}</CloudProvider>
+}
+
+function DemoProvider({ children }) {
   // Initialize states with local cached data or seed data
   const [students, setStudents] = useState(() => {
     try {
@@ -710,11 +715,6 @@ export function AppProvider({ children }) {
         const user = {id:'admin_1',name:'Administrator',role,email:searchLower}
         setCurrentUser(user)
         return user
-      }
-      if (['admin@summit.edu', 'admin@gmail.com', 'admin@blockchain.edu'].includes(searchLower) && pwd === 'admin123') {
-        const user = { id: 'admin_1', name: 'System Administrator', role: 'admin', email: searchLower };
-        setCurrentUser(user);
-        return user;
       }
       throw new Error("Invalid admin email or password.");
     }
