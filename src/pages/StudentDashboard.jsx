@@ -1,3 +1,5 @@
+import {capture,locate,watchFocus,distanceFrom} from '../checkIn'
+import {readSession,recordPresence} from '../liveSession'
 import {faceOnly} from '../faceCrop'
 import {demo, appStorage, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
@@ -44,7 +46,20 @@ export default function StudentDashboard() {
   const scanLoopRef = useRef(null);
   const scannerGeneration = useRef(0)
   const scannerFeed = useRef(null)
+  const request = useRef(null)
+  const selectedScan = useRef('')
+  useEffect(()=>{
+    if(demo || !showScanner || !['qr','face'].includes(scanStage)) return
+    return watchFocus(()=>{
+      stopFeed()
+      setScanning(false)
+      setScanStage('failed')
+      setLocationError('Scan interrupted. Stay on this screen and rescan. If already submitting, check with your teacher.')
+    })
+  },[showScanner,scanStage])
   const stopFeed = () => {
+    request.current?.abort()
+    if(scannerVideoRef.current) scannerVideoRef.current.onloadedmetadata=null
     scannerGeneration.current++
     cancelAnimationFrame(scanLoopRef.current)
     scannerFeed.current?.getTracks().forEach(track=>track.stop())
@@ -131,6 +146,7 @@ export default function StudentDashboard() {
           video.muted = true;
           video.defaultMuted = true;
           video.onloadedmetadata = () => {
+            if(generation!==scannerGeneration.current)return
             video.play().catch(e => console.warn("Video play deferred:", e));
           };
         }
@@ -419,6 +435,7 @@ export default function StudentDashboard() {
           video.setAttribute('webkit-playsinline', 'true');
           video.muted = true;
           video.onloadedmetadata = () => {
+            if(generation!==scannerGeneration.current)return
             video.play().catch(e => console.warn('Scanner video play deferred:', e));
             startQrFrameAnalysis(video);
           };
@@ -431,7 +448,7 @@ export default function StudentDashboard() {
 
     } catch (err) {
       console.warn("Camera start error:", err);
-      setScannerCameraError("Could not access camera. Please allow camera permissions, or tap 'Upload Photo' below.");
+      setScannerCameraError("Could not access camera. Please allow camera permissions and retry.");
     }
   };
 
@@ -452,127 +469,69 @@ export default function StudentDashboard() {
       parsed = { sessionId: qrRawData, session: qrRawData };
     }
 
-    const sessions = demo ? JSON.parse(appStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
-    const match = sessions.find(s=>s.id && s.id===parsed?.sessionId)
-    const invalid = !match || match.sectionId !== currentUser.sectionId ||
-      (selectedActiveSessionId && selectedActiveSessionId !== match.id) ||
-      (parsed.subjectId && parsed.subjectId !== match.subjectId) ||
-      !(Date.now() < Date.parse(match.startedAt) + Number(match.timerMinutes)*60000)
-    if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id) || demo) {
-      scannerVideoRef.current?.srcObject?.getTracks().forEach(track=>track.stop())
-      setScanning(false)
-      if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id)) {
-        setLocationError(invalid ? 'Use an active QR for your section.' : 'Already checked in.')
-        setScanStage('failed')
+    if(demo) {
+      const sessions = demo ? JSON.parse(appStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
+      const match = sessions.find(s=>s.id && s.id===parsed?.sessionId)
+      const invalid = !match || match.sectionId !== currentUser.sectionId ||
+        (selectedActiveSessionId && selectedActiveSessionId !== match.id) ||
+        (parsed.subjectId && parsed.subjectId !== match.subjectId) ||
+        !(Date.now() < Date.parse(match.startedAt) + Number(match.timerMinutes)*60000)
+      if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id) || demo) {
+        scannerVideoRef.current?.srcObject?.getTracks().forEach(track=>track.stop())
+        setScanning(false)
+        if (invalid || match.presentStudents?.some(p=>(p.studentId ?? p)===currentUser.id)) {
+          setLocationError(invalid ? 'Use an active QR for your section.' : 'Already checked in.')
+          setScanStage('failed')
+          return
+        }
+        const hash = markAttendance(match.id,currentUser.id)
+        setScanResult({success:true,hash,sessionName:subjects.find(s=>s.id===match.subjectId)?.name})
+        setScanStage('success')
         return
       }
-      const hash = markAttendance(match.id,currentUser.id)
-      setScanResult({success:true,hash,sessionName:subjects.find(s=>s.id===match.subjectId)?.name})
-      setScanStage('success')
       return
     }
-    setDetectedSessionData(parsed);
-    setScanStage('face');
 
-    // Capture location for distance check
-    let studentLoc = null;
-    try {
-      studentLoc = await getCurrentPosition();
-    } catch {
-      // Graceful fallback if location blocked
+    const generation=scannerGeneration.current
+    const guard=()=>{
+      if(generation!==scannerGeneration.current || document.hidden || !document.hasFocus())
+        throw Error('Stay on the attendance screen and retry.')
     }
-
-    // Switch camera to front camera for face verification
     try {
-      if (scannerStream) {
-        scannerStream.getTracks().forEach(t => t.stop());
+      guard()
+      const id=parsed?.sessionId
+      if(typeof id!=='string' || !id.startsWith('sess-') || parsed.radius!==20 ||
+         (selectedScan.current && selectedScan.current!==id))
+        throw Error('Scan a new classroom QR.')
+      if(!currentStudent?.faceImage) throw Error('Enroll your face before check-in.')
+      setScanStage('face')
+      const session=await readSession(id,currentUser.sectionId,currentUser.id)
+      guard()
+      setActiveFacingMode('user')
+      await capture(scannerVideoRef.current,currentStudent.faceImage,guard,scannerFeed)
+      const point=await locate()
+      guard()
+      distanceFrom(session.teacher_lat,session.teacher_lng,point)
+      request.current=new AbortController()
+      const distance=await recordPresence(id,currentUser,point,guard,request.current.signal)
+      if(generation!==scannerGeneration.current)return
+      setLocationResult({distance,verified:true})
+      setScanResult({success:true,hash:id,sessionName:subjects.find(s=>s.id===session.subject_id)?.name})
+      setScanStage('success')
+    } catch(error) {
+      if(generation!==scannerGeneration.current)return
+      setLocationError(error.message || 'Unable to verify attendance.')
+      setScanStage('failed')
+    } finally {
+      if(generation===scannerGeneration.current){
+        stopFeed()
+        setScanning(false)
       }
-      const frontStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user' }
-      }).catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
+    }
+  }
 
-      scannerFeed.current = frontStream;
-      setScannerStream(frontStream);
-      setActiveFacingMode('user');
-      if (scannerVideoRef.current) {
-        scannerVideoRef.current.srcObject = frontStream;
-        scannerVideoRef.current.play().catch(() => {});
-      }
-    } catch {}
-
-    // Complete biometric identity match & on-chain verification
-    setTimeout(async () => {
-      // Biometric face verification on captured frame
-      let biometricPassed = false;
-      let biometricScore = 0;
-      let scanError = 'A registered face and a working camera are required.';
-
-      if (currentStudent?.faceImage && scannerVideoRef.current) {
-        try {
-          const video = scannerVideoRef.current;
-          const liveSelfie = await faceOnly(video)
-          const matchRes = await compareFaceBiometricsClientSide(currentStudent.faceImage, liveSelfie, 0.72);
-          biometricPassed = matchRes.verified;
-          biometricScore = matchRes.matchPercentage; scanError = 'Face did not match. Please try again.';
-        } catch (e) {
-          scanError = e.message;
-        }
-      }
-
-      setScanning(false);
-
-      stopFeed()
-      if (!biometricPassed) {
-        setScanStage('failed');
-        setLocationError(scanError);
-        return;
-      }
-
-      const targetSessionId = parsed.sessionId || selectedActiveSessionId;
-      const session = activeSessions.find(s => s.id === targetSessionId) || parsed;
-      const teacherLat = session?.lat || session?.teacherLat;
-      const teacherLng = session?.lng || session?.teacherLng;
-
-      let distanceMeters = 15;
-      let isWithinRange = true;
-
-      if (teacherLat !== undefined && teacherLng !== undefined && studentLoc) {
-        distanceMeters = Math.round(haversineDistance(teacherLat, teacherLng, studentLoc.lat, studentLoc.lng));
-        isWithinRange = distanceMeters <= 70;
-      }
-
-      setLocationResult({ verified: isWithinRange, distance: distanceMeters });
-
-      if (isWithinRange) {
-        setScanStage('success');
-        let txHash = '';
-        if (targetSessionId) {
-          txHash = markAttendance(targetSessionId, currentUser.id);
-        } else {
-          const subId = parsed.subjectId || currentUser.subjectIds?.[0] || 'sub1';
-          txHash = studentMarkAttendance(currentUser.id, subId);
-        }
-
-        setScanResult({
-          success: true,
-          hash: txHash,
-          sessionName: parsed.session || subjects.find(s => s.id === parsed.subjectId)?.name || 'Lecture Session'
-        });
-
-        // Stop camera tracks
-        if (scannerStream) {
-          scannerStream.getTracks().forEach(t => t.stop());
-        }
-      } else {
-        setScanStage('failed');
-        setLocationError(`Classroom boundary check failed: You are ${distanceMeters}m away (max 70m allowed).`);
-        setScanResult(null);
-      }
-    }, 2200);
-  };
-
-  // Handle mandatory multi-stage Secure Check-In: QR Code scan first, immediately followed by Biometric Face Scan
   const handleStartSecureCheckIn = async (sessionId = '') => {
+    selectedScan.current=sessionId
     setSelectedActiveSessionId(sessionId);
     setShowScanner(true);
     setScanStage('qr');
@@ -595,6 +554,7 @@ export default function StudentDashboard() {
   };
 
   const handleQrFileUploaded = (e) => {
+    if(!demo)return
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1619,8 +1579,8 @@ export default function StudentDashboard() {
               {scanStage === 'failed' && '❌ Check-In Denied'}
             </h3>
             <p className="text-xs text-slate-500 text-center mt-0.5">
-              {scanStage === 'qr' && 'Hold phone steady facing the lecture screen QR code...'}
-              {scanStage === 'face' && 'QR decoded! Verifying biometric presence & GPS boundary...'}
+              {scanStage === 'qr' && 'Scan the classroom QR within 20 m. Leaving this screen cancels the scan.'}
+              {scanStage === 'face' && 'Look into the front camera. Stay here for the face and GPS checks.'}
               {scanStage === 'success' && (demo ? 'Recorded in this browser' : 'Attendance recorded')}
               {scanStage === 'failed' && (locationError || 'Verification requirements not satisfied')}
             </p>
@@ -1705,10 +1665,10 @@ export default function StudentDashboard() {
                   <span className="text-3xl">⚠️</span>
                   <p className="text-xs text-rose-300 font-semibold">{scannerCameraError}</p>
                   <button
-                    onClick={() => qrFileInputRef.current?.click()}
+                    onClick={() => demo ? qrFileInputRef.current?.click() : startScannerCamera()}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl cursor-pointer"
                   >
-                    📁 Upload QR Screenshot Instead
+                    {demo ? '📁 Upload QR Screenshot Instead' : 'Retry camera'}
                   </button>
                 </div>
               )}
@@ -1740,7 +1700,7 @@ export default function StudentDashboard() {
                   <h4 className="font-extrabold text-white text-base">Check-In Denied</h4>
                   {locationResult && !locationResult.verified ? (
                     <p className="text-xs text-rose-300 font-bold mt-2 leading-relaxed">
-                      ❌ Outside classroom boundary — {locationResult.distance}m away (max 70m)
+                      ❌ Outside classroom boundary — {locationResult.distance}m away (max 20m)
                     </p>
                   ) : (
                     <p className="text-xs text-rose-300 font-bold mt-2 leading-relaxed">
@@ -1767,11 +1727,11 @@ export default function StudentDashboard() {
             </div>
 
             {/* Stage 1 Helper Action Buttons (Upload screenshot / Manual code) */}
-            {scanStage === 'qr' && (
+            {demo && scanStage === 'qr' && (
               <div className="space-y-2 mb-2">
                 <div className="flex gap-2">
                   <button
-                    onClick={() => qrFileInputRef.current?.click()}
+                    onClick={() => demo ? qrFileInputRef.current?.click() : startScannerCamera()}
                     className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     📁 Upload Photo
@@ -1816,7 +1776,7 @@ export default function StudentDashboard() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide text-center">{demo ? 'Local check-in reference' : 'Blockchain Transaction Hash'}</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide text-center">{demo ? 'Local check-in reference' : 'Session reference'}</p>
                   <p className="text-center font-mono text-[10px] bg-slate-100 rounded-lg p-2 border border-slate-200 mt-1 select-all break-all text-slate-600 font-semibold">
                     {scanResult.hash}
                   </p>

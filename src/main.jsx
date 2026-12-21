@@ -1,3 +1,4 @@
+import DeviceCheck from './DeviceCheck'
 import {demoPath} from './demo'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -8,11 +9,11 @@ import { AppProvider } from './AppContext.jsx'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter basename={demoPath ? '/demo' : '/'}>
+    {location.pathname==='/device-check' ? <DeviceCheck/> : <BrowserRouter basename={demoPath ? '/demo' : '/'}>
       <AppProvider>
         <App />
       </AppProvider>
-    </BrowserRouter>
+    </BrowserRouter>}
   </React.StrictMode>,
 )
 

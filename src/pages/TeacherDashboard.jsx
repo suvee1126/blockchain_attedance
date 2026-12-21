@@ -1,3 +1,4 @@
+import {locate} from '../checkIn'
 import ParentDraft from '../components/ParentDraft'
 import {demo, demoPath, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
@@ -92,7 +93,7 @@ export default function TeacherDashboard() {
 
   // Handle Session countdown timer
   useEffect(() => {
-    if (!currentSession) return
+    if (!currentSession || timeLeft===0) return
     const deadline = Date.parse(currentSession.startedAt) + currentSession.timerMinutes * 60000
     const timer = setTimeout(() => {
       const remaining = Math.ceil((deadline - Date.now()) / 1000)
@@ -117,17 +118,17 @@ export default function TeacherDashboard() {
     setLocationError('');
     setTeacherLocation(null);
     try {
-      const loc = demo ? {lat:12.9786,lng:77.3640} : await getCurrentPosition();
+      const loc = demo ? {lat:12.9786,lng:77.3640} : await locate();
       setTeacherLocation(loc);
 
       const duration = parseInt(sessionDuration, 10);
-      const session = startSession(currentUser.id, selectedSubjectId, selectedSectionId, duration, loc.lat, loc.lng);
+      const session = await startSession(currentUser.id, selectedSubjectId, selectedSectionId, duration, loc.lat, loc.lng);
       setClosedSession(null)
       setCurrentSession(session);
       setTimeLeft(duration * 60);
     } catch (err) {
       console.error(err);
-      setLocationError('Please enable location access to use attendance system');
+      setLocationError(err.message || 'Please enable location access to use attendance system');
     } finally {
       setFetchingLocation(false);
     }
@@ -142,11 +143,21 @@ export default function TeacherDashboard() {
         startedAt: new Date().toISOString()
       } : null);
 
-  const handleEndSession = () => {
+  const closing=useRef(false)
+  const handleEndSession = async () => {
     if (currentSession) {
       const sessId = typeof currentSession === 'object' ? currentSession.id : currentSession;
-      setClosedSession(live || null)
-      endSession(sessId);
+      if(closing.current)return
+      closing.current=true
+      try {
+        const final=await endSession(sessId)
+        setClosedSession(final || live || null)
+        setLocationError('')
+      }catch(e){
+        setLocationError(e.message)
+        setTimeLeft(0)
+        return
+      }finally{closing.current=false}
       setCurrentSession(null);
       setTimeLeft(0);
       setTeacherLocation(null);
@@ -527,9 +538,7 @@ export default function TeacherDashboard() {
                           sessionId: activeSessionObj?.id || (typeof currentSession === 'string' ? currentSession : `sess-${Date.now()}`),
                           subjectId: activeSessionObj?.subjectId || selectedSubjectId,
                           sectionId: activeSessionObj?.sectionId || selectedSectionId,
-                          lat: teacherLocation?.lat || activeSessionObj?.teacherLat || 12.9786,
-                          lng: teacherLocation?.lng || activeSessionObj?.teacherLng || 77.3640,
-                          radius: 70,
+                          radius: 20,
                           timestamp: activeSessionObj?.startedAt || new Date().toISOString(),
                         })}
                         size={224}
@@ -562,7 +571,7 @@ export default function TeacherDashboard() {
                           <div>Lat: {teacherLocation.lat.toFixed(6)}</div>
                           <div>Lng: {teacherLocation.lng.toFixed(6)}</div>
                         </div>
-                        <p className="text-[9px] text-slate-400 mt-1">Classroom boundary: 70m radius</p>
+                        <p className="text-[9px] text-slate-400 mt-1">Classroom boundary: 20m radius</p>
                       </div>
                     )}
 
@@ -1591,9 +1600,7 @@ export default function TeacherDashboard() {
                   sessionId: activeSessionObj?.id || (typeof currentSession === 'string' ? currentSession : `sess-${Date.now()}`),
                   subjectId: activeSessionObj?.subjectId || selectedSubjectId,
                   sectionId: activeSessionObj?.sectionId || selectedSectionId,
-                  lat: teacherLocation?.lat || activeSessionObj?.teacherLat || 12.9786,
-                  lng: teacherLocation?.lng || activeSessionObj?.teacherLng || 77.3640,
-                  radius: 70,
+                  radius: 20,
                   timestamp: activeSessionObj?.startedAt || new Date().toISOString(),
                 })}
                 size={320}
@@ -1612,7 +1619,7 @@ export default function TeacherDashboard() {
 
               {teacherLocation && (
                 <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-500 font-mono">
-                  📍 Coords: {teacherLocation.lat.toFixed(6)}, {teacherLocation.lng.toFixed(6)} | Radius: 70m
+                  📍 Coords: {teacherLocation.lat.toFixed(6)}, {teacherLocation.lng.toFixed(6)} | Radius: 20m
                 </div>
               )}
 

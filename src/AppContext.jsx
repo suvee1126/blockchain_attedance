@@ -1125,7 +1125,7 @@ export function AppProvider({ children }) {
   }, []);
 
   // ─── Teacher: Sessions ───
-  const startSession = useCallback((teacherId, subjectId, sectionId, timerMinutes, teacherLat, teacherLng) => {
+  const startSession = useCallback(async (teacherId, subjectId, sectionId, timerMinutes, teacherLat, teacherLng) => {
     const sessionId = `sess-${crypto.randomUUID()}`;
     const hash = generateBlockchainHash();
     const newSession = {
@@ -1137,42 +1137,49 @@ export function AppProvider({ children }) {
       startedAt: new Date().toISOString(),
       presentStudents: [],
       hash,
-      teacherLat: teacherLat || 12.9786,
-      teacherLng: teacherLng || 77.3640
+      teacherLat,
+      teacherLng
     };
 
+    if(!demo){
+      const {data,error}=await supabase.from('active_sessions')
+        .insert(toSupabaseRow('active_sessions',sessionId,newSession)).select('id').single()
+      if(error || data?.id!==sessionId) throw Error('Attendance database unavailable. No QR issued.')
+    }
     setActiveSessions(prev => {
       const updated = [newSession, ...prev.filter(s => s.id !== sessionId)];
       try { appStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
       return updated;
     });
 
-    safeFetchJson(`${API_BASE}/api/sessions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newSession)
-    });
-
-    syncDocToFirestore('active_sessions', sessionId, newSession);
     return newSession;
   }, []);
 
-  const endSession = useCallback((sessionId) => {
+  const endSession = useCallback(async (sessionId) => {
     const latest = demo ? JSON.parse(appStorage.getItem('sa_active_sessions') || '[]') : activeSessions;
-    const session = latest.find(s => s.id === sessionId);
+    let session = latest.find(s => s.id === sessionId)
+    let roster=students
+    if(!demo){
+      const {data:list,error}=await supabase.from('students').select('id,name,usn,section_id').eq('section_id',session?.sectionId)
+      if(error || !list?.length) throw Error('Cannot confirm the class roster. Retry closing.')
+      roster=list.map(row=>fromSupabaseRow('students',row))
+      const {data}=await supabase.from('active_sessions').update({timer_minutes:0}).eq('id',sessionId).select('*').single()
+      if(!data) throw Error('Could not close the session. Retry.')
+      session=fromSupabaseRow('active_sessions',data)
+    }
     if (demo && session) setAttendanceRecords(saveRoll(session, students));
     if (!session) return;
 
-    const sectionStudents = students.filter(st => st.sectionId === session.sectionId);
+    const sectionStudents = roster.filter(st => st.sectionId === session.sectionId);
     const dateStr = new Date().toISOString().split('T')[0];
     const timeStr = new Date().toLocaleTimeString('en-US', { hour12: false });
 
-    sectionStudents.forEach(student => {
+    const records=sectionStudents.map(student => {
       const isPresent = session.presentStudents.includes(student.id);
       const txHash = generateBlockchainHash();
       const attRecord = {
         id: `att_${student.id}_${session.id}`,
-        studentId: student.id,
+
         studentName: student.name,
         usn: student.usn,
         subject: subjects.find(s => s.id === session.subjectId)?.code || session.subjectId,
@@ -1185,26 +1192,25 @@ export function AppProvider({ children }) {
         verified: isPresent
       };
 
-      safeFetchJson(`${API_BASE}/api/attendance`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(attRecord)
-      });
-
-      syncDocToFirestore('attendance_records', attRecord.id, attRecord);
-    });
-
-    safeFetchJson(`${API_BASE}/api/sessions/${sessionId}/end`, { method: 'POST' });
-    deleteDocFromFirestore('active_sessions', sessionId);
+      return toSupabaseRow('attendance_records',attRecord.id,attRecord)
+    })
+    if(!demo){
+      const {error}=await supabase.from('attendance_records').upsert(records)
+      if(error)throw Error('Session closed. Retry to save the final roster.')
+      const removed=await supabase.from('active_sessions').delete().eq('id',sessionId).select('id').single()
+      if(removed.error)throw Error('Roster saved. Retry to clear the closed session.')
+    }
 
     setActiveSessions(prev => {
       const updated = prev.filter(s => s.id !== sessionId);
       try { appStorage.setItem('sa_active_sessions', JSON.stringify(updated)); } catch {}
       return updated;
     });
+    return session
   }, [activeSessions, students, subjects]);
 
   const markAttendance = useCallback((sessionId, studentId) => {
+    if(!demo) throw Error("Live attendance requires verification.")
     const txHash = generateBlockchainHash();
     setActiveSessions(prev => {
       const updated = prev.map(s => {

@@ -50,7 +50,7 @@ export function haversineDistance(lat1, lon1, lat2, lon2) {
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
     Math.sin(dLon / 2) * Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c);
+  return R * c;
 }
 
 // Get current GPS coordinates via browser Geolocation API
@@ -63,6 +63,7 @@ export function getCurrentPosition() {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         resolve({
+          timestamp: position.timestamp,
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
