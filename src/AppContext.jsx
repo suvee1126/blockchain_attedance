@@ -1066,32 +1066,6 @@ export function AppProvider({ children }) {
     throw new Error('No enrolled face image available. Please re-enroll.')
   }, [students, subjects, fetchSystemData]);
 
-  // ─── WhatsApp Absentee Notification ───
-  const sendWhatsAppAbsentAlert = useCallback(async ({ studentId, parentPhone, parentName, studentName, subjectName, date, time }) => {
-    if (demo) throw new Error('Messaging is disabled in this demo.')
-    const resp = await safeFetchJson(`${API_BASE}/api/notifications/whatsapp-absent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId, parentPhone, parentName, studentName, subjectName, date, time })
-    });
-    if (resp.ok && resp.isJson && resp.data) {
-      return resp.data;
-    }
-
-    const digits = (parentPhone || '').replace(/\D/g, '');
-    let cleanPhone = digits;
-    if (digits.length === 10) cleanPhone = '91' + digits;
-    const msg = `Dear ${parentName || 'Parent'}, your student ${studentName || 'Student'} was absent for '${subjectName || 'class'}' on ${date || 'today'}. Please discuss with them. - SummitAttend`;
-    const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(msg)}`;
-    return {
-      success: true,
-      whatsappUrl,
-      formattedPhone: cleanPhone,
-      message: msg,
-      tx_hash: generateBlockchainHash()
-    };
-  }, []);
-
   // ─── Admin: Manage Sections ───
   const addSection = useCallback((section) => {
     const newId = `s${Date.now()}`;
@@ -1653,7 +1627,6 @@ export function AppProvider({ children }) {
     // Admin actions
     addTeacher, deleteTeacher, updateTeacherAssignments,
     addStudent, updateStudent, deleteStudent, enrollStudentFace, removeStudentFace, verifyFaceLogin,
-    sendWhatsAppAbsentAlert,
     addSection, deleteSection,
     addSubject, deleteSubject,
     // Teacher actions

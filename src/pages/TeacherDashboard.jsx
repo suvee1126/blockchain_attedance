@@ -1,3 +1,4 @@
+import ParentDraft from '../components/ParentDraft'
 import {demo, demoPath, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -19,7 +20,7 @@ export default function TeacherDashboard() {
     endSession,
     markNC,
     attendanceRecords,
-    sendWhatsAppAbsentAlert,
+
     marks,
     marksLocks,
     saveMarks,
@@ -37,8 +38,8 @@ export default function TeacherDashboard() {
 
   // WhatsApp Absent Notification States
   const [showWhatsAppCenterModal, setShowWhatsAppCenterModal] = useState(false);
-  const [whatsAppStatusMap, setWhatsAppStatusMap] = useState({}); // studentId -> 'sent'
-  const [toastMessage, setToastMessage] = useState('');
+  const [draft,setDraft] = useState(null)
+  const [closedSession,setClosedSession] = useState(null)
 
   // GPS & Projector states
   const [teacherLocation, setTeacherLocation] = useState(null);
@@ -67,7 +68,6 @@ export default function TeacherDashboard() {
   }, [selectedSubjectId, selectedSectionId]);
 
   // Countdown timer reference
-  const countdownIntervalRef = useRef(null);
 
   // Protect route
   useEffect(() => {
@@ -92,31 +92,15 @@ export default function TeacherDashboard() {
 
   // Handle Session countdown timer
   useEffect(() => {
-    if (timeLeft > 0) {
-      countdownIntervalRef.current = setInterval(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            clearInterval(countdownIntervalRef.current);
-            // End active session in context
-            if (currentSession) {
-              endSession(currentSession.id);
-              setCurrentSession(null);
-              // Check if any student was absent and trigger WhatsApp modal
-              if (absentCount > 0) {
-                setShowWhatsAppCenterModal(true);
-              }
-            }
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
-
-    return () => {
-      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-    };
-  }, [timeLeft, currentSession, endSession]);
+    if (!currentSession) return
+    const deadline = Date.parse(currentSession.startedAt) + currentSession.timerMinutes * 60000
+    const timer = setTimeout(() => {
+      const remaining = Math.ceil((deadline - Date.now()) / 1000)
+      if (remaining <= 0) handleEndSession()
+      else setTimeLeft(remaining)
+    }, Math.min(1000, Math.max(0,deadline-Date.now())))
+    return () => clearTimeout(timer)
+  }, [timeLeft, currentSession, endSession, students, ncRecords])
 
 
 
@@ -138,6 +122,7 @@ export default function TeacherDashboard() {
 
       const duration = parseInt(sessionDuration, 10);
       const session = startSession(currentUser.id, selectedSubjectId, selectedSectionId, duration, loc.lat, loc.lng);
+      setClosedSession(null)
       setCurrentSession(session);
       setTimeLeft(duration * 60);
     } catch (err) {
@@ -160,11 +145,12 @@ export default function TeacherDashboard() {
   const handleEndSession = () => {
     if (currentSession) {
       const sessId = typeof currentSession === 'object' ? currentSession.id : currentSession;
+      setClosedSession(live || null)
       endSession(sessId);
       setCurrentSession(null);
       setTimeLeft(0);
       setTeacherLocation(null);
-      if (absentCount > 0) {
+      if (live && absentCount > 0) {
         setShowWhatsAppCenterModal(true);
       }
     }
@@ -201,7 +187,8 @@ export default function TeacherDashboard() {
   const activeSectionStudents = students.filter(s => s.sectionId === selectedSectionId);
 
   // Retrieve attendance lists
-  const live = activeSessions.find(s=>s.id===currentSession?.id)
+  const finished = closedSession?.subjectId === selectedSubjectId && closedSession?.sectionId === selectedSectionId ? closedSession : null
+  const live = activeSessions.find(s=>s.id===currentSession?.id) || finished
   const activeSectionRecords = (live?.presentStudents || []).map(id=>typeof id==='object' ? id :
     {studentId:id,...live.checkIns?.[id]})
   const presentStudentIds = activeSectionRecords.map(p => p.studentId);
@@ -210,7 +197,7 @@ export default function TeacherDashboard() {
   const presentStudentsDetails = activeSectionStudents.map(student => {
     const markInfo = activeSectionRecords.find(r => r.studentId === student.id);
     const studentHistory = attendanceRecords[student.id]?.[selectedSubjectId]?.records || [];
-    const isNC = studentHistory.some(r => r.status === 'NC' && new Date(r.date).toDateString() === new Date().toDateString());
+    const isNC = isExcused(student.id) || studentHistory.some(r => r.status === 'NC' && new Date(r.date).toDateString() === new Date().toDateString());
 
     return {
       ...student,
@@ -230,57 +217,20 @@ export default function TeacherDashboard() {
   const totalStudents = activeSectionStudents.length;
   const presentPercentage = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : 0;
 
+  function isExcused(id, date = new Date().toDateString()) {
+    return ncRecords.some(r=>r.studentId===id && r.subjectId===selectedSubjectId && new Date(r.date).toDateString()===date)
+  }
 
-  // ─── WhatsApp Absence Notification Handler ───
-
-  const handleNotifyAllSequential = () => {
-    const studentsWithPhone = absentStudents.filter(s => s.parentPhone && s.parentPhone.trim());
-    if (studentsWithPhone.length === 0) {
-      alert("None of the absent students have a parent WhatsApp phone number registered.\n\nPlease add parent numbers in the Admin Dashboard (Student panel).");
-      return;
-    }
-    // Open WhatsApp for the first student and show instruction
-    handleSendWhatsApp(studentsWithPhone[0]);
-    if (studentsWithPhone.length > 1) {
-      setToastMessage(`Opened WhatsApp for ${studentsWithPhone[0].name}. Click each 'Send WhatsApp' button to notify remaining parents.`);
-    }
-  };
-
-  const handleSendWhatsApp = async (student, customDate = null) => {
-    if (!student.parentPhone || !student.parentPhone.trim()) {
-      alert(`No parent WhatsApp phone number is configured for ${student.name} (${student.usn}).\n\nPlease add the parent's phone number in the Admin Dashboard -> Student Panel.`);
-      return;
-    }
-
-    const sub = subjects.find(s => s.id === selectedSubjectId);
-    const sec = sections.find(s => s.id === selectedSectionId);
-    const periodTime = currentSession ? formatTime(currentSession.startedAt) : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const periodDate = customDate || (currentSession ? formatDate(currentSession.startedAt) : new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-
-    setWhatsAppStatusMap(prev => ({ ...prev, [student.id]: 'sending' }));
-
-    const res = await sendWhatsAppAbsentAlert({
-      studentId: student.id,
-      parentName: student.parentName,
-      parentPhone: student.parentPhone,
-      studentName: student.name,
-      usn: student.usn,
-      subjectName: sub?.name || 'Class Lecture',
-      subjectCode: sub?.code || '',
-      sectionName: sec?.name || '',
-      date: periodDate,
-      periodTime: periodTime,
-    });
-
-    setWhatsAppStatusMap(prev => ({ ...prev, [student.id]: 'sent' }));
-
-    if (res?.whatsappUrl) {
-      window.open(res.whatsappUrl, '_blank');
-      setToastMessage(`WhatsApp chat opened for ${student.parentName || 'Parent'} (${student.name})`);
-      setTimeout(() => setToastMessage(''), 4500);
-    }
-  };
-
+  function reviewDraft(student,historyDate) {
+    if (!historyDate && !finished) return
+    setDraft({
+      student,
+      subject:subjects.find(s=>s.id===selectedSubjectId)?.name || 'Class',
+      section:sections.find(s=>s.id===selectedSectionId)?.name || 'Section',
+      date:historyDate || formatDate(finished.startedAt),
+      time:historyDate ? '' : formatTime(finished.startedAt)
+    })
+  }
   // Handle Excusing absent student (NC marking)
   const openNcModal = (student) => {
     setSelectedAbsentStudent(student);
@@ -330,11 +280,12 @@ export default function TeacherDashboard() {
   // Compute roster status and details for selected historical date
   const historyStudentsDetails = activeSectionStudents.map(student => {
     const studentHistory = attendanceRecords[student.id]?.[selectedSubjectId]?.records || [];
-    const record = studentHistory.find(r => new Date(r.date).toDateString() === selectedHistoryDate);
+    const entries = studentHistory.filter(r => new Date(r.date).toDateString() === selectedHistoryDate);
+    const record = entries.find(r=>r.status==='Present') || entries.find(r=>r.status==='NC') || entries[0];
 
     return {
       ...student,
-      status: record?.status || 'Absent',
+      status: isExcused(student.id,selectedHistoryDate) ? 'NC' : record?.status || 'Unrecorded',
       marked: record?.status === 'Present',
       isNC: record?.status === 'NC',
       ncReason: record?.reason || null,
@@ -663,7 +614,7 @@ export default function TeacherDashboard() {
               )}
 
               {/* Absent Students WhatsApp Alert Banner */}
-              {absentCount > 0 && (
+              {finished && absentCount > 0 && (
                 <div className="bg-gradient-to-r from-emerald-50 via-teal-50/50 to-white border border-emerald-200 rounded-3xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
                     <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-xl font-bold shadow-md shadow-emerald-200">
@@ -674,7 +625,7 @@ export default function TeacherDashboard() {
                         <h4 className="font-extrabold text-slate-800 text-sm">{absentCount} Student{absentCount > 1 ? 's' : ''} Absent in this Lecture</h4>
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Period Alert</span>
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5">Send instant WhatsApp absence alerts with period details to parents' registered numbers.</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Review each absence and open a WhatsApp draft for the parent.</p>
                     </div>
                   </div>
                   <button
@@ -755,18 +706,7 @@ export default function TeacherDashboard() {
                           <td className="py-3.5 px-6 text-right">
                             {!student.marked && !student.isNC ? (
                               <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => handleSendWhatsApp(student)}
-                                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1 shadow-xs ${
-                                    whatsAppStatusMap[student.id] === 'sent'
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  }`}
-                                  title={student.parentPhone ? `Open WhatsApp for ${student.parentPhone}` : 'No phone number configured'}
-                                >
-                                  <span>💬</span>
-                                  <span>{whatsAppStatusMap[student.id] === 'sent' ? 'Notified ✓' : 'WhatsApp'}</span>
-                                </button>
+                                {finished && <button className="px-3 py-1 rounded-lg bg-emerald-700 text-xs text-white font-bold" onClick={()=>reviewDraft(student)}>WhatsApp draft</button>}
                                 <button
                                   onClick={() => openNcModal(student)}
                                   className="px-3 py-1 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold rounded-lg transition-colors cursor-pointer"
@@ -901,7 +841,7 @@ export default function TeacherDashboard() {
                                       </span>
                                     )}
                                   </span>
-                                ) : (
+                                ) : student.status === "Unrecorded" ? <span>Unrecorded</span> : (
                                   <span className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 text-xs font-bold px-2.5 py-1 rounded-full border border-rose-100">
                                     Absent
                                   </span>
@@ -910,18 +850,7 @@ export default function TeacherDashboard() {
                               <td className="py-3.5 px-6 text-right">
                                 {student.status === 'Absent' ? (
                                   <div className="flex items-center justify-end gap-2">
-                                    <button
-                                      onClick={() => handleSendWhatsApp(student, selectedHistoryDate)}
-                                      className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1 shadow-xs ${
-                                        whatsAppStatusMap[student.id] === 'sent'
-                                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                      }`}
-                                      title={student.parentPhone ? `Send WhatsApp alert for past lecture` : 'No phone number configured'}
-                                    >
-                                      <span>💬</span>
-                                      <span>{whatsAppStatusMap[student.id] === 'sent' ? 'Notified ✓' : 'WhatsApp'}</span>
-                                    </button>
+                                    <button className="px-3 py-1 rounded-lg bg-emerald-700 text-xs text-white font-bold" onClick={()=>reviewDraft(student, selectedHistoryDate)}>WhatsApp draft</button>
                                     <button
                                       onClick={() => openHistoryNcModal(student)}
                                       className="px-3 py-1 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold rounded-lg transition-colors cursor-pointer"
@@ -1562,41 +1491,15 @@ export default function TeacherDashboard() {
               </div>
               <div>
                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Date</span>
-                <span className="font-bold text-slate-800">{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                <span className="font-bold text-slate-800">{finished && formatDate(finished.startedAt)}</span>
               </div>
               <div>
                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Period Time</span>
-                <span className="font-bold text-slate-800">{currentSession ? formatTime(currentSession.startedAt) : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                <span className="font-bold text-slate-800">{finished && formatTime(finished.startedAt)}</span>
               </div>
             </div>
 
-            {/* Exact WhatsApp Message Template Preview */}
-            <div className="mt-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
-              <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mb-1.5">
-                <span>💬</span>
-                <span>WhatsApp Notification Template Sent to Parents:</span>
-              </span>
-              <div className="text-xs text-slate-700 bg-white p-3 rounded-xl border border-slate-200/80 font-mono shadow-xs">
-                "Dear <strong className="text-emerald-700 font-bold">[Parent Name]</strong>, your student <strong className="text-slate-900 font-bold">[Student Name]</strong> (USN: <strong className="text-slate-900 font-bold">[USN]</strong>) was absent for <strong className="text-blue-700 font-bold">"{subjects.find(s => s.id === selectedSubjectId)?.name}"</strong> class today. Status: ABSENT."
-              </div>
-            </div>
-
-            {/* Quick Action Bar */}
-            {absentStudents.length > 0 && (
-              <div className="mt-3 flex items-center justify-between bg-emerald-100/60 border border-emerald-200/80 p-2.5 rounded-2xl">
-                <span className="text-xs font-bold text-emerald-900 pl-1">
-                  Ready to notify: {absentStudents.filter(s => s.parentPhone).length} / {absentStudents.length} parents
-                </span>
-                <button
-                  onClick={handleNotifyAllSequential}
-                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
-                >
-                  <span>🚀</span>
-                  <span>Start Sending to All Parents</span>
-                </button>
-              </div>
-            )}
-
+            <p className="my-4 text-sm text-slate-600">{demo ? 'Use your own number to test a fictional alert.' : 'Check each parent number before opening WhatsApp.'} Review each draft, then press Send in WhatsApp.</p>
             {/* Student List */}
             <div className="overflow-y-auto mt-4 pr-1 space-y-3 flex-1">
               {absentStudents.length === 0 ? (
@@ -1607,8 +1510,7 @@ export default function TeacherDashboard() {
                 </div>
               ) : (
                 absentStudents.map((student) => {
-                  const isSent = whatsAppStatusMap[student.id] === 'sent';
-                  const hasPhone = Boolean(student.parentPhone && student.parentPhone.trim());
+                  const hasPhone = Boolean(String(student.parentPhone ?? '').trim());
                   return (
                     <div
                       key={student.id}
@@ -1623,24 +1525,14 @@ export default function TeacherDashboard() {
                           <span>👤 Parent: <strong className="font-semibold text-slate-800">{student.parentName || 'Not Set'}</strong></span>
                           <span>•</span>
                           <span className="font-mono">
-                            📱 {hasPhone ? student.parentPhone : <span className="text-rose-500 font-bold">No WhatsApp Registered</span>}
+                            📱 {demo ? 'Use your own test number' : hasPhone ? student.parentPhone : <span className="text-rose-500 font-bold">No WhatsApp Registered</span>}
                           </span>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 sm:flex-shrink-0">
-                        {isSent ? (
-                          <span className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200">
-                            ✓ Alert Dispatched
-                          </span>
-                        ) : hasPhone ? (
-                          <button
-                            onClick={() => handleSendWhatsApp(student)}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5"
-                          >
-                            <span>💬</span>
-                            <span>Send WhatsApp</span>
-                          </button>
+                        {demo || hasPhone ? (
+                          <button className="px-3 py-2 rounded-xl text-white bg-emerald-700 font-semibold" onClick={()=>reviewDraft(student)}>Review draft</button>
                         ) : (
                           <span className="text-xs font-medium text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl">
                             Add Number in Admin
@@ -1656,7 +1548,7 @@ export default function TeacherDashboard() {
             {/* Modal Footer */}
             <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
               <p className="text-[11px] text-slate-400">
-                Messages include timestamp, subject, section, and attendance policy notice.
+                Opening a chat does not confirm delivery.
               </p>
               <button
                 onClick={() => setShowWhatsAppCenterModal(false)}
@@ -1669,14 +1561,7 @@ export default function TeacherDashboard() {
         </div>
       )}
 
-      {/* Floating Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-2 animate-bounce">
-          <span>💬</span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
+      {draft && <ParentDraft draft={draft} onClose={()=>setDraft(null)}/>}
       {/* ── Projector Fullscreen Overlay ── */}
       {showProjector && currentSession && (
         <div
@@ -1746,7 +1631,7 @@ export default function TeacherDashboard() {
       {/* Supabase & Blockchain Footer Note */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-12 pb-8 border-t border-slate-200 pt-6">
         <p className="text-center text-xs font-semibold text-slate-400 select-none">
-          {demo ? 'SummitAttend · Local records only · No blockchain transactions or notifications' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
+          {demo ? 'SummitAttend · Local records only · Manual WhatsApp drafts only' : '🔗 Blockchain hashes stored on Supabase cloud — connect Ethereum Sepolia testnet via Web3.js to store hashes on real blockchain'}
         </p>
       </div>
     </div>

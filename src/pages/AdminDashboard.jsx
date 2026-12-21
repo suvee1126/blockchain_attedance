@@ -1,3 +1,4 @@
+import {internationalPhone} from '../components/ParentDraft'
 import {faceOnly} from '../faceCrop'
 import {demo, yearLabel as ordinal, demoPassword} from '../demo'
 import { useState, useRef, useEffect, useMemo } from 'react';
@@ -771,8 +772,8 @@ export default function AdminDashboard() {
                     ) : (
                       students.map((student) => {
                         const sec = sections.find(s => s.id === student.sectionId);
-                        const cleanPhone = (student.parentPhone || '').replace(/[^0-9]/g, '');
-                        const waNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+
+                        const waNumber = internationalPhone(student.parentPhone);
                         return (
                           <tr key={`d_student_${student.id}`} className="hover:bg-slate-50/50 transition-colors">
                             <td className="py-4 px-6">
@@ -793,7 +794,7 @@ export default function AdminDashboard() {
                                   <span>👤</span>
                                   {student.parentName || <span className="text-slate-400 italic font-normal">Parent not set</span>}
                                 </span>
-                                {student.parentPhone ? (
+                                {waNumber ? (
                                   <a
                                     href={`https://wa.me/${waNumber}`}
                                     target="_blank"
@@ -889,8 +890,8 @@ export default function AdminDashboard() {
                 ) : (
                   students.map((student) => {
                     const sec = sections.find(s => s.id === student.sectionId);
-                    const cleanPhone = (student.parentPhone || '').replace(/[^0-9]/g, '');
-                    const waNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+
+                    const waNumber = internationalPhone(student.parentPhone);
                     return (
                       <div key={`m_student_${student.id}`} className="p-4 space-y-3 bg-white">
                         <div className="flex items-start justify-between gap-2">
@@ -914,7 +915,7 @@ export default function AdminDashboard() {
                             <span className="text-slate-400 text-[9px] uppercase font-bold block">Parent Contact</span>
                             <span className="font-bold text-slate-700">{student.parentName || 'Not Set'}</span>
                           </div>
-                          {student.parentPhone ? (
+                          {waNumber ? (
                             <a
                               href={`https://wa.me/${waNumber}`}
                               target="_blank"
